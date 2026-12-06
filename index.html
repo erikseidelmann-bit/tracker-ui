@@ -143,7 +143,7 @@
   <script>
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
 
-    const DEFAULT_METRICS = ["mood", "energy", "water", "coffees", "alcoholic_drinks"];
+    const DEFAULT_METRICS = ["mood", "energy_level", "water", "coffees", "alcoholic_drinks"];
     const DEFAULT_TAGS = [
       "basic_exercise", "evening_fibre", "hobby", "homemade_meals", "morning_hydration",
       "socialized", "solo_reset", "stretch", "supplements", "transit_day",
@@ -301,7 +301,7 @@
 
     async function ghGet(path) {
       const url = `https://api.github.com/repos/${config.owner}/${config.repo}/contents/${path}`;
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${config.token}`, Accept: "application/vnd.github+json" } });
+      const res = await fetch(url, {cache: "no-store", headers: { Authorization: `Bearer ${config.token}`, Accept: "application/vnd.github+json" } });
       if (res.status === 404) return { content: "", sha: null };
       if (!res.ok) throw new Error(`GitHub GET ${path}: ${res.status}`);
       const json = await res.json();
