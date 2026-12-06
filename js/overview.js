@@ -1,13 +1,16 @@
 import {
   state, appView, OVERVIEW_CATEGORIES, localDateStr, formatDisplayDate, formatShortDate,
-  getCatalog, getCatalogMap, isMetricOnMain, getMergedDay, getBaselineStats,
-  getEffectiveGoalObj, evaluateGoal, computeStreakForMetric,
+  getCatalog, getCatalogMap, getHeroMetrics, getOrderedCategories, isMetricOnMain,
+  isDateProtected, toggleProtectedDate, getMergedDay, getBaselineStats,
+  getEffectiveGoalObj, evaluateItemForDay, computeStreakForMetric,
   shiftCurrentDate, setCurrentDate, markConfigPending
 } from "./state.js";
+import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
 
 let drillCategory = null;
 let chartRange = 7;          // 1 | 7 | 30 | 90
 let drillViewMode = "chart"; // "chart" | "heatmap"
+let excludeToday = true;     // #28 exclude in-progress today from multi-day averages
 let drillQuery = "";
 let expandedKeys = new Set();
 let expandAllExtra = false;
@@ -16,6 +19,8 @@ let modalCat = "all";
 let modalQuery = "";
 let draftGoals = {};
 let draftMain = {};
+let draftHero = [];
+let draftOrder = [];
 
 function fmtVal(val, unit = "", isBinary = false) {
   if (val === null || val === undefined || val === "") return "—";
@@ -77,13 +82,13 @@ function getDateWindow(endDateStr, count) {
   return out;
 }
 
-function deltaPillHtml(item, val, endDateStr) {
+function deltaPillHtml(item, val, endDateStr, base = null) {
   if (val === null || val === undefined || item.is_binary) return "";
-  const base = getBaselineStats(item.key, endDateStr, 30);
-  if (!base) return "";
-  const diff = Number(val) - base.mean;
+  const b = base || getBaselineStats(item.key, endDateStr, 30);
+  if (!b) return "";
+  const diff = Number(val) - b.mean;
   const absDiff = Math.abs(diff);
-  const threshold = Math.max(base.std * 0.4, Math.abs(base.mean) * 0.02, 0.05);
+  const threshold = Math.max(b.std * 0.4, Math.abs(b.mean) * 0.02, 0.05);
   if (absDiff < threshold) return `<span class="delta-pill">≈ 30D</span>`;
 
   const sign = diff > 0 ? "+" : "";
@@ -96,9 +101,9 @@ function deltaPillHtml(item, val, endDateStr) {
   if (["hrv", "sleep_score", "sleep_hours", "body_battery_max", "rhr", "stress_avg", "mood", "energy"].includes(item.key)) {
     const improved = lowerIsBetter ? diff < 0 : diff > 0;
     if (improved) cls = "delta-good";
-    else cls = absDiff > base.std * 1.2 ? "delta-bad" : "delta-warn";
+    else cls = absDiff > b.std * 1.2 ? "delta-bad" : "delta-warn";
   }
-  return `<span class="delta-pill ${cls}" title="30-day avg: ${fmtVal(base.mean, item.unit)}">${formatted} vs 30D</span>`;
+  return `<span class="delta-pill ${cls}" title="30-day avg: ${fmtVal(b.mean, item.unit)}">${formatted} vs 30D</span>`;
 }
 
 function renderDateHeader() {
@@ -124,7 +129,22 @@ function bindDateHeader() {
   if (today) today.onclick = () => setCurrentDate(localDateStr(0));
 }
 
-function renderMorningBrief(day, selDate) {
+function computeDailyGoalScore(catalog, day) {
+  let hit = 0, total = 0;
+  catalog.forEach((item) => {
+    const gObj = getEffectiveGoalObj(item, day);
+    if (gObj.value === null) return;
+    if (day.v[item.key] === undefined || day.v[item.key] === null) return;
+    const ev = evaluateItemForDay(item, day, null);
+    if (ev.hit !== null) {
+      total++;
+      if (ev.hit) hit++;
+    }
+  });
+  return { hit, total };
+}
+
+function renderMorningBrief(day, selDate, protInfo) {
   const sleepScore = day.v.sleep_score;
   const hrv = day.v.hrv;
   const rhr = day.v.rhr;
@@ -159,7 +179,8 @@ function renderMorningBrief(day, selDate) {
   }
 
   let badgeText = "Steady Day", badgeCls = "steady";
-  if (score >= 4) { badgeText = "Push Day"; badgeCls = "push"; }
+  if (protInfo.protected) { badgeText = `🛡️ ${protInfo.reason}`; badgeCls = "recover"; }
+  else if (score >= 4) { badgeText = "Push Day"; badgeCls = "push"; }
   else if (score <= 0) { badgeText = "Recovery Focus"; badgeCls = "recover"; }
 
   const fmtDiff = (val, base, unit) => {
@@ -168,9 +189,11 @@ function renderMorningBrief(day, selDate) {
     return `${diff > 0 ? "+" : ""}${diff}${unit} vs avg`;
   };
 
-  const summaryLine = notes.length
-    ? `Watch: ${notes.join(" · ")} · 3D active load: ${recentMins}m.`
-    : `Overnight metrics look solid · 3D active load: ${recentMins}m.`;
+  const summaryLine = protInfo.protected
+    ? `Streak protection active (${protInfo.reason}) — prioritize rest & recovery · 3D load: ${recentMins}m.`
+    : (notes.length
+        ? `Watch: ${notes.join(" · ")} · 3D active load: ${recentMins}m.`
+        : `Overnight metrics look solid · 3D active load: ${recentMins}m.`);
 
   return `
     <div class="brief-card">
@@ -205,8 +228,8 @@ function renderMorningBrief(day, selDate) {
   `;
 }
 
-function renderEnergyAndMacrosRange(windowDays, rangeDays) {
-  const days = windowDays.map((w) => w.data);
+function renderEnergyAndMacrosRange(calcDays, rangeDays) {
+  const days = calcDays.map((w) => w.data);
   const nutrDays = days.filter((d) => d.v.calories_in !== undefined && d.v.calories_in !== null);
   const matchedDays = nutrDays.filter((d) => d.v.total_kcal !== undefined && d.v.total_kcal !== null);
 
@@ -245,7 +268,7 @@ function renderEnergyAndMacrosRange(windowDays, rangeDays) {
     const totBurn = burnDays.reduce((s, d) => s + Number(d.v.total_kcal), 0);
     html += `
       <div class="energy-balance-row">
-        <span>No food logged in ${rangeDays}D</span>
+        <span>No food logged in range</span>
         <span class="energy-net">Burn (${burnDays.length}d): ${Math.round(totBurn).toLocaleString()} kcal</span>
       </div>
     `;
@@ -283,8 +306,8 @@ function renderEnergyAndMacrosRange(windowDays, rangeDays) {
   return html;
 }
 
-function renderSleepStagesRange(windowDays, rangeDays) {
-  const sleepDays = windowDays.map((w) => w.data).filter((d) => d.v.sleep_hours > 0);
+function renderSleepStagesRange(calcDays) {
+  const sleepDays = calcDays.map((w) => w.data).filter((d) => d.v.sleep_hours > 0);
   if (!sleepDays.length) return "";
   const n = sleepDays.length;
   const deep = sleepDays.reduce((s, d) => s + (d.v.deep_hours || 0), 0) / n;
@@ -314,28 +337,39 @@ function renderSleepStagesRange(windowDays, rangeDays) {
 function renderSummaryView(container, day, selDate) {
   const catalog = getCatalog();
   const catMap = getCatalogMap();
+  const protInfo = isDateProtected(selDate);
+  const dailyScore = computeDailyGoalScore(catalog, day);
 
-  const heroKeys = ["steps", "sleep_hours", "intensity_mins", "water_l"];
-  const heroHtml = heroKeys.map((key) => {
+  let scoreCls = "tier-info";
+  if (dailyScore.total > 0) {
+    const pct = dailyScore.hit / dailyScore.total;
+    if (pct >= 0.9) scoreCls = "tier-gold";
+    else if (pct >= 0.7) scoreCls = "tier-green";
+    else if (pct >= 0.45) scoreCls = "tier-yellow";
+    else scoreCls = "tier-red";
+  }
+
+  const heroHtml = getHeroMetrics().map((key) => {
     const item = catMap[key];
     if (!item) return "";
     const val = day.v[key];
-    const gObj = getEffectiveGoalObj(item, day);
-    const ev = evaluateGoal(val, gObj.value, gObj.dir, key, item.is_scale);
+    const base = getBiometricBandMode(item) ? getBaselineStats(item.key, selDate, 30) : null;
+    const ev = evaluateItemForDay(item, day, base);
+    const subTarget = ev.target !== undefined ? `${ev.dir === "lte" ? "≤" : "/"} ${fmtCompact(ev.target, item.unit)}` : "";
     return `
       <div class="ring-tile ${ev.tier === "gold" ? "gold-glow" : ""}" data-drill="${item.category}">
         ${ev.tier === "gold" ? `<span class="gold-star" title="Crushed it">✦</span>` : ""}
         <div class="ring-wrap">
           ${ringSvg(ev.pct, ev.tier, false)}
-          <div class="ring-center">${fmtCompact(val, item.unit)}</div>
+          <div class="ring-center">${item.is_binary ? (val >= 1 ? "✓" : "—") : fmtCompact(val, item.unit)}</div>
         </div>
         <div class="ring-label">${item.label.replace("Time ", "").replace(" Mins", "")}</div>
-        <div class="ring-sub">${gObj.value !== null ? `${gObj.dir === "lte" ? "≤" : "/"} ${fmtCompact(gObj.value, item.unit)}` : ""}</div>
+        <div class="ring-sub">${subTarget}</div>
       </div>
     `;
   }).join("");
 
-  const cardsHtml = OVERVIEW_CATEGORIES.map((cat) => {
+  const cardsHtml = getOrderedCategories().map((cat) => {
     const allItems = catalog.filter((c) => c.category === cat.key);
     if (!allItems.length) return "";
     let mainItems = allItems.filter((c) => isMetricOnMain(c));
@@ -343,32 +377,32 @@ function renderSummaryView(container, day, selDate) {
 
     const cells = mainItems.map((item) => {
       const val = day.v[item.key];
-      const gObj = getEffectiveGoalObj(item, day);
-      const hasGoal = gObj.value !== null;
-      const showRing = hasGoal || item.is_scale;
-      const ev = showRing ? evaluateGoal(val, gObj.value, gObj.dir, item.key, item.is_scale) : null;
+      const needBase = Boolean(getBiometricBandMode(item)) || item.chart === "line";
+      const base = needBase ? getBaselineStats(item.key, selDate, 30) : null;
+      const ev = evaluateItemForDay(item, day, base);
+      const showRing = ev.tier !== "info" && ev.tier !== "none";
 
       let subHtml = "";
-      if (hasGoal) {
-        subHtml = `<div class="stat-goal">${gObj.dir === "lte" ? "≤" : "≥"} ${fmtCompact(gObj.value, item.unit)}</div>`;
+      if (ev.target !== undefined) {
+        subHtml = `<div class="stat-goal">${ev.dir === "lte" ? "≤" : "≥"} ${fmtCompact(ev.target, item.unit)}</div>`;
       } else if (item.is_scale) {
         subHtml = `<div class="stat-goal">${val >= 9 ? "Crushed ✦" : (val >= 7 ? "Good" : (val >= 5 ? "Okay" : (val ? "Low" : "—")))}</div>`;
-      } else if (["rhr", "hrv", "manual_weight"].includes(item.key) || item.chart === "line") {
-        const dp = deltaPillHtml(item, val, selDate);
+      } else if (needBase) {
+        const dp = deltaPillHtml(item, val, selDate, base);
         subHtml = dp ? `<div class="stat-goal">${dp}</div>` : (item.key === "hrv" && day.meta.hrv_status ? `<div class="stat-goal">${day.meta.hrv_status}</div>` : "");
       } else if (item.key === "temp_max_c" && day.meta.city) {
         subHtml = `<div class="stat-goal">${day.meta.city}</div>`;
       }
 
       return `
-        <div class="stat-cell ${ev && ev.tier === "gold" ? "gold-glow" : ""}">
-          ${ev && ev.tier === "gold" ? `<span class="gold-star" style="top:3px;right:5px;font-size:9px;">✦</span>` : ""}
+        <div class="stat-cell ${ev.tier === "gold" ? "gold-glow" : ""}">
+          ${ev.tier === "gold" ? `<span class="gold-star" style="top:3px;right:5px;font-size:9px;">✦</span>` : ""}
           <div class="stat-info">
             <div class="stat-lbl" title="${item.label}">${item.label}</div>
             <div class="stat-val">${fmtVal(val, item.unit, item.is_binary)}</div>
             ${subHtml}
           </div>
-          ${ev ? ringSvg(ev.pct, ev.tier, true) : ""}
+          ${showRing ? ringSvg(ev.pct, ev.tier, true) : ""}
         </div>
       `;
     }).join("");
@@ -382,7 +416,7 @@ function renderSummaryView(container, day, selDate) {
         return `<span class="workout-chip">🏅 ${bits.join(" · ")}</span>`;
       }).join("")}</div>`;
     } else if (cat.key === "sleep") {
-      extraHtml = renderSleepStagesRange([{ date: selDate, data: day }], 1);
+      extraHtml = renderSleepStagesRange([{ date: selDate, data: day }]);
     } else if (cat.key === "food_drink") {
       extraHtml = renderEnergyAndMacrosRange([{ date: selDate, data: day }], 1);
     }
@@ -399,13 +433,27 @@ function renderSummaryView(container, day, selDate) {
     `;
   }).join("");
 
+  const scorePillHtml = dailyScore.total > 0
+    ? `<span class="ov-score-pill" title="Active goals hit on this day"><span class="health-dot ${scoreCls}"></span>${dailyScore.hit}/${dailyScore.total} goals</span>`
+    : "";
+
+  const protBtnLabel = protInfo.protected
+    ? (protInfo.manual ? "🛡️ Protected" : `🛡️ ${protInfo.reason}`)
+    : "🛡️ Rest Mode";
+
   container.innerHTML = `
     ${renderDateHeader()}
-    ${renderMorningBrief(day, selDate)}
     <div class="ov-toolbar">
-      <h2>Daily Overview</h2>
-      <button class="organize-btn" id="openGoalsBtn">🎯 Goals & Display</button>
+      <div class="ov-toolbar-left">
+        ${scorePillHtml}
+        <button class="organize-btn ${protInfo.protected ? "active" : ""}" id="toggleProtectBtn"
+          title="${protInfo.protected && !protInfo.manual ? "Auto-protected by tag (tap to also save manually)" : "Protect streaks on rest, sick, or travel days"}">
+          ${protBtnLabel}
+        </button>
+      </div>
+      <button class="organize-btn" id="openGoalsBtn">🎯 Goals & Layout</button>
     </div>
+    ${renderMorningBrief(day, selDate, protInfo)}
     <div class="hero-rings">${heroHtml}</div>
     <div class="tier-legend">
       <span><i class="tier-swatch swatch-red"></i>Short</span>
@@ -418,6 +466,7 @@ function renderSummaryView(container, day, selDate) {
 
   bindDateHeader();
   document.getElementById("openGoalsBtn").onclick = () => openGoalsModal("all", "");
+  document.getElementById("toggleProtectBtn").onclick = () => toggleProtectedDate(selDate);
   container.querySelectorAll("[data-drill]").forEach((el) => {
     el.onclick = () => {
       drillCategory = el.dataset.drill;
@@ -431,7 +480,7 @@ function renderSummaryView(container, day, selDate) {
   });
 }
 
-/* --- Chart Renderers --- */
+/* --- Chart Renderers (with #38 Tap-to-Jump) --- */
 function renderLineChartSvg(item, windowDays, selDate, gObj, baseStats) {
   const W = 340, H = 112, padL = 34, padR = 8, padT = 10, padB = 20;
   const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -445,9 +494,10 @@ function renderLineChartSvg(item, windowDays, selDate, gObj, baseStats) {
 
   let minV = Math.min(...numeric);
   let maxV = Math.max(...numeric);
-  if (gObj.value !== null && gObj.value >= minV * 0.85 && gObj.value <= maxV * 1.15) {
-    minV = Math.min(minV, gObj.value);
-    maxV = Math.max(maxV, gObj.value);
+  const refTarget = gObj.value ?? (getBuiltinTarget(item)?.value ?? null);
+  if (refTarget !== null && refTarget >= minV * 0.85 && refTarget <= maxV * 1.15) {
+    minV = Math.min(minV, refTarget);
+    maxV = Math.max(maxV, refTarget);
   }
   const span = maxV - minV;
   const pad = span > 0 ? span * 0.14 : Math.max(Math.abs(minV) * 0.05, 1);
@@ -487,8 +537,8 @@ function renderLineChartSvg(item, windowDays, selDate, gObj, baseStats) {
   }
 
   let goalLine = "";
-  if (gObj.value !== null && gObj.value >= minV && gObj.value <= maxV) {
-    const gy = yOf(gObj.value).toFixed(1);
+  if (refTarget !== null && refTarget >= minV && refTarget <= maxV) {
+    const gy = yOf(refTarget).toFixed(1);
     goalLine = `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="rgba(248,250,252,0.45)" stroke-dasharray="3 3" stroke-width="1" />`;
   }
 
@@ -496,14 +546,13 @@ function renderLineChartSvg(item, windowDays, selDate, gObj, baseStats) {
   const dots = vals.map((v, i) => {
     if (v === null) return "";
     const w = windowDays[i];
-    if (windowDays.length >= 90 && w.date !== selDate && i % 4 !== 0) return "";
-    const dayG = getEffectiveGoalObj(item, w.data);
-    const tier = evaluateGoal(v, dayG.value, dayG.dir, item.key, item.is_scale).tier;
-    const r = w.date === selDate ? 3.8 : (windowDays.length <= 7 ? 3.2 : 2.1);
-    const stroke = tier === "gold" ? "#facc15" : (w.date === selDate ? "#fff" : "none");
-    const sw = tier === "gold" ? 1.5 : (w.date === selDate ? 1.2 : 0);
-    return `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(v).toFixed(1)}" r="${r}" fill="${tierColors[tier] || "#38bdf8"}" stroke="${stroke}" stroke-width="${sw}">
-      <title>${w.date}: ${fmtVal(v, item.unit)}</title>
+    if (windowDays.length >= 90 && w.date !== selDate && i % 3 !== 0) return "";
+    const ev = evaluateItemForDay(item, w.data, baseStats);
+    const r = w.date === selDate ? 4.2 : (windowDays.length <= 7 ? 3.5 : 2.5);
+    const stroke = ev.tier === "gold" ? "#facc15" : (w.date === selDate ? "#fff" : "none");
+    const sw = ev.tier === "gold" ? 1.5 : (w.date === selDate ? 1.2 : 0);
+    return `<circle class="clickable" data-jump-date="${w.date}" cx="${xOf(i).toFixed(1)}" cy="${yOf(v).toFixed(1)}" r="${r}" fill="${tierColors[ev.tier] || "#38bdf8"}" stroke="${stroke}" stroke-width="${sw}">
+      <title>${w.date}: ${fmtVal(v, item.unit)} (tap to jump)</title>
     </circle>`;
   }).join("");
 
@@ -539,20 +588,21 @@ function renderLineChartSvg(item, windowDays, selDate, gObj, baseStats) {
   `;
 }
 
-function renderSeparatedBars(slots, maxVal, gObj, item, dense = false, showFloats = false, footerNote = "") {
-  const hasGoal = gObj.value !== null && gObj.value > 0;
-  const goalLineHtml = hasGoal
-    ? `<div class="goal-line" style="bottom:${Math.min(96, (gObj.value / maxVal) * 100).toFixed(1)}%">
-         <span class="goal-line-tag">${gObj.dir === "lte" ? "≤" : "≥"} ${fmtCompact(gObj.value, item.unit)}</span>
+function renderSeparatedBars(slots, maxVal, refTarget, refDir, item, dense = false, showFloats = false, footerNote = "") {
+  const hasLine = refTarget !== null && refTarget !== undefined && refTarget > 0;
+  const goalLineHtml = hasLine
+    ? `<div class="goal-line" style="bottom:${Math.min(96, (refTarget / maxVal) * 100).toFixed(1)}%">
+         <span class="goal-line-tag">${refDir === "lte" ? "≤" : "≥"} ${fmtCompact(refTarget, item.unit)}</span>
        </div>`
     : "";
 
   const barsHtml = slots.map((s) => {
     const hPct = s.val !== null ? Math.max(4, Math.min(100, (s.val / maxVal) * 100)) : 3;
     const floatLbl = showFloats && s.floatText ? `<span class="bar-val-float">${s.floatText}</span>` : "";
+    const dimCls = s.isDimmed ? "is-dimmed" : "";
     return `
-      <div class="bar-slot" title="${s.title}">
-        <div class="bar-fill tier-${s.tier}" style="height:${hPct.toFixed(1)}%">${floatLbl}</div>
+      <div class="bar-slot clickable" data-jump-date="${s.jumpDate}" title="${s.title}">
+        <div class="bar-fill tier-${s.tier} ${dimCls}" style="height:${hPct.toFixed(1)}%">${floatLbl}</div>
       </div>
     `;
   }).join("");
@@ -575,7 +625,7 @@ function renderSeparatedBars(slots, maxVal, gObj, item, dense = false, showFloat
   `;
 }
 
-function renderWeekly90DBars(item, windowDays, selDate, gObj) {
+function renderWeekly90DBars(item, windowDays, selDate, refTarget, refDir, baseStats) {
   const weeks = [];
   for (let i = windowDays.length; i > 0; i -= 7) {
     const slice = windowDays.slice(Math.max(0, i - 7), i);
@@ -594,21 +644,19 @@ function renderWeekly90DBars(item, windowDays, selDate, gObj) {
   const numeric = weeks.map((w) => w.avg).filter((x) => x !== null);
   const maxVal = Math.max(
     ...numeric,
-    gObj.value !== null && gObj.value > 0 ? gObj.value * 1.25 : 0,
+    refTarget !== null && refTarget > 0 ? refTarget * 1.25 : 0,
     item.is_scale ? 10 : (item.is_binary ? 1 : 0.01)
   );
 
   const slots = weeks.map((wk, idx) => {
-    const dayG = getEffectiveGoalObj(item, wk.refDay);
-    const tier = wk.avg !== null
-      ? (dayG.value !== null || item.is_scale
-          ? evaluateGoal(wk.avg, dayG.value, dayG.dir, item.key, item.is_scale).tier
-          : "info")
-      : "none";
+    const fakeDay = { date: wk.end, v: { [item.key]: wk.avg }, meta: wk.refDay.meta };
+    const ev = wk.avg !== null ? evaluateItemForDay(item, fakeDay, baseStats) : { tier: "none" };
     return {
       val: wk.avg,
-      tier,
+      tier: ev.tier,
       isSel: wk.isSel,
+      isDimmed: false,
+      jumpDate: wk.end,
       floatText: "",
       axisLabel: idx % 3 === 0 || idx === weeks.length - 1 ? formatShortDate(wk.end).replace(" ", "") : "",
       title: wk.avg !== null
@@ -617,10 +665,10 @@ function renderWeekly90DBars(item, windowDays, selDate, gObj) {
     };
   });
 
-  return renderSeparatedBars(slots, maxVal, gObj, item, false, false, "Weekly daily averages (13 weeks)");
+  return renderSeparatedBars(slots, maxVal, refTarget, refDir, item, false, false, "Weekly daily averages (13 weeks) · Tap any bar to jump");
 }
 
-function renderHeatmapCalendar(item, selDate, rangeDays) {
+function renderHeatmapCalendar(item, selDate, rangeDays, baseStats) {
   const daysCount = rangeDays <= 7 ? 7 : (rangeDays <= 30 ? 30 : 90);
   const windowDays = getDateWindow(selDate, daysCount).map((w) => ({ ...w, data: getMergedDay(w.date) }));
   const isWeek = daysCount === 7;
@@ -634,21 +682,13 @@ function renderHeatmapCalendar(item, selDate, rangeDays) {
 
   const cells = windowDays.map((w) => {
     const val = w.data.v[item.key];
-    let tier = "none";
-    if (item.is_binary) {
-      tier = val >= 1 ? "green" : "none";
-    } else if (val !== null && val !== undefined) {
-      const gObj = getEffectiveGoalObj(item, w.data);
-      tier = (gObj.value !== null || item.is_scale)
-        ? evaluateGoal(val, gObj.value, gObj.dir, item.key, item.is_scale).tier
-        : "info";
-    }
+    const ev = evaluateItemForDay(item, w.data, baseStats);
     const cornerDate = w.dayNum === 1 ? `${w.monthShort.slice(0, 3)} 1` : String(w.dayNum);
     const centerVal = val !== null && val !== undefined
       ? (item.is_binary ? (val >= 1 ? "✓" : "·") : fmtCompact(val, ""))
       : "—";
     return `
-      <div class="hm-cell tier-${tier} ${w.date === selDate ? "is-sel" : ""}" title="${w.date}: ${fmtVal(val, item.unit, item.is_binary)}">
+      <div class="hm-cell clickable tier-${ev.tier} ${w.date === selDate ? "is-sel" : ""}" data-jump-date="${w.date}" title="${w.date}: ${fmtVal(val, item.unit, item.is_binary)} (tap to jump)">
         <span class="hm-date">${cornerDate}</span>
         <span class="hm-val">${centerVal}</span>
       </div>
@@ -660,7 +700,7 @@ function renderHeatmapCalendar(item, selDate, rangeDays) {
     <div class="hm-weekdays">${weekdayHeaders}</div>
     <div class="heatmap-grid ${gridCls}">${blanks}${cells}</div>
     <div class="line-legend">
-      <span>${formatShortDate(windowDays[0].date)} – ${formatShortDate(selDate)}</span>
+      <span>${formatShortDate(windowDays[0].date)} – ${formatShortDate(selDate)} · Tap any day to jump</span>
       <span>${daysCount} days</span>
     </div>
   `;
@@ -669,7 +709,8 @@ function renderHeatmapCalendar(item, selDate, rangeDays) {
 function buildStreakBadgesHtml(item, selDate, rangeDays) {
   const selDay = getMergedDay(selDate);
   const gObj = getEffectiveGoalObj(item, selDay);
-  if (gObj.value === null && !item.is_scale) return "";
+  const builtin = getBuiltinTarget(item);
+  if (gObj.value === null && !item.is_scale && !builtin) return "";
 
   const streak = computeStreakForMetric(item, selDate, rangeDays);
   const periodPill = rangeDays > 1
@@ -679,83 +720,87 @@ function buildStreakBadgesHtml(item, selDate, rangeDays) {
     <div class="streak-badges">
       <span class="streak-pill ${streak.current > 0 ? "hot" : ""}" title="Current active streak">🔥 Now: ${streak.current}d</span>
       ${periodPill}
-      <span class="streak-pill best" title="Longest streak across cached history">🏆 Best: ${streak.allTimeBest}d</span>
+      <span class="streak-pill best" title="True all-time longest streak">🏆 Best: ${streak.allTimeBest}d</span>
     </div>
   `;
 }
 
-function buildMetricVisual(item, windowDays, selDate, rangeDays) {
+function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omittingToday) {
   const selDay = windowDays[windowDays.length - 1].data;
   const selVal = selDay.v[item.key];
   const gObj = getEffectiveGoalObj(item, selDay);
-  const hasGoal = gObj.value !== null;
+  const builtin = getBuiltinTarget(item);
+  const refTarget = gObj.value ?? (builtin ? builtin.value : null);
+  const refDir = gObj.value !== null ? gObj.dir : (builtin ? builtin.dir : item.default_dir || "gte");
+  const refSource = gObj.value !== null ? gObj.source : (builtin ? builtin.source : "");
   const baseStats = getBaselineStats(item.key, selDate, 30);
-  const selEval = (hasGoal || item.is_scale)
-    ? evaluateGoal(selVal, gObj.value, gObj.dir, item.key, item.is_scale)
-    : (item.is_binary
-        ? { tier: selVal >= 1 ? "green" : "none", pct: selVal >= 1 ? 1 : 0 }
-        : { tier: selVal !== null && selVal !== undefined ? "info" : "none", pct: selVal !== null && selVal !== undefined ? 1 : 0 });
+  const selEval = evaluateItemForDay(item, selDay, baseStats);
 
-  const vals = windowDays.map((w) => {
-    const val = w.data.v[item.key];
-    return val === null || val === undefined ? null : Number(val);
-  });
-  const numericVals = vals.filter((x) => x !== null);
-  const avg = numericVals.length ? numericVals.reduce((a, b) => a + b, 0) / numericVals.length : null;
+  const calcVals = calcDays
+    .map((w) => w.data.v[item.key])
+    .filter((v) => v !== null && v !== undefined)
+    .map(Number);
+  const avg = calcVals.length ? calcVals.reduce((a, b) => a + b, 0) / calcVals.length : null;
 
+  const todayStr = localDateStr(0);
   let visualHtml = "";
   if (drillViewMode === "heatmap" && rangeDays > 1) {
-    visualHtml = renderHeatmapCalendar(item, selDate, rangeDays);
+    visualHtml = renderHeatmapCalendar(item, selDate, rangeDays, baseStats);
   } else if (item.chart === "line") {
     visualHtml = renderLineChartSvg(item, windowDays, selDate, gObj, baseStats);
   } else if (rangeDays === 90) {
-    visualHtml = renderWeekly90DBars(item, windowDays, selDate, gObj);
+    visualHtml = renderWeekly90DBars(item, windowDays, selDate, refTarget, refDir, baseStats);
   } else {
+    const plotVals = windowDays.map((w) => {
+      const val = w.data.v[item.key];
+      return val === null || val === undefined ? null : Number(val);
+    });
+    const numericPlot = plotVals.filter((x) => x !== null);
     const maxVal = Math.max(
-      ...numericVals,
-      hasGoal && gObj.value > 0 ? gObj.value * 1.25 : 0,
+      ...numericPlot,
+      refTarget !== null && refTarget > 0 ? refTarget * 1.25 : 0,
       item.is_scale ? 10 : (item.is_binary ? 1 : 0.01)
     );
     const slots = windowDays.map((w, i) => {
-      const v = vals[i];
-      const dayG = getEffectiveGoalObj(item, w.data);
-      const tier = v !== null
-        ? (dayG.value !== null || item.is_scale
-            ? evaluateGoal(v, dayG.value, dayG.dir, item.key, item.is_scale).tier
-            : (item.is_binary && v >= 1 ? "green" : "info"))
-        : "none";
+      const v = plotVals[i];
+      const ev = evaluateItemForDay(item, w.data, baseStats);
+      const isDim = omittingToday && w.date === todayStr;
       return {
         val: v,
-        tier,
+        tier: ev.tier,
         isSel: w.date === selDate,
+        isDimmed: isDim,
+        jumpDate: w.date,
         floatText: v !== null ? (item.is_binary ? (v >= 1 ? "✓" : "·") : fmtCompact(v, "")) : "",
         axisLabel: windowDays.length <= 7 ? w.weekday : (i % 5 === 0 || i === windowDays.length - 1 ? String(w.dayNum) : ""),
-        title: `${w.date}: ${fmtVal(v, item.unit, item.is_binary)}`
+        title: `${w.date}: ${fmtVal(v, item.unit, item.is_binary)}${isDim ? " (in progress, excluded from avg)" : ""} · Tap to jump`
       };
     });
-    visualHtml = renderSeparatedBars(slots, maxVal, gObj, item, windowDays.length >= 30, windowDays.length <= 7);
+    visualHtml = renderSeparatedBars(slots, maxVal, refTarget, refDir, item, windowDays.length >= 30, windowDays.length <= 7);
   }
 
   const avgText = avg !== null
     ? (item.is_binary ? `${Math.round(avg * 100)}% of days` : `Avg: ${fmtVal(avg, item.unit)}`)
     : "No data in range";
-  const goalText = hasGoal ? ` · ${gObj.dir === "lte" ? "≤" : "≥"} ${fmtVal(gObj.value, item.unit)}` : "";
+  const targetText = refTarget !== null
+    ? ` · ${refSource ? refSource + " " : ""}${refDir === "lte" ? "≤" : "≥"} ${fmtVal(refTarget, item.unit)}`
+    : (selEval.source === "30D Norm" ? " · vs 30D Norm" : "");
 
   return {
     avgText,
-    goalText,
+    targetText,
     selEval,
-    deltaHtml: deltaPillHtml(item, selVal, selDate),
+    deltaHtml: deltaPillHtml(item, selVal, selDate, baseStats),
     streaksHtml: buildStreakBadgesHtml(item, selDate, rangeDays),
     selValText: fmtVal(selVal, item.unit, item.is_binary),
     visualHtml
   };
 }
 
-function renderWorkoutsDrillCard(windowDays, selDate, rangeDays) {
+function renderWorkoutsDrillCard(calcDays, selDate, rangeDays) {
   const list = [];
-  for (let i = windowDays.length - 1; i >= 0; i--) {
-    const w = windowDays[i];
+  for (let i = calcDays.length - 1; i >= 0; i--) {
+    const w = calcDays[i];
     (w.data.activities || []).forEach((a) => list.push({ ...a, date: w.date }));
   }
 
@@ -789,7 +834,7 @@ function renderWorkoutsDrillCard(windowDays, selDate, rangeDays) {
     if (a.calories) subBits.push(`${a.calories} kcal`);
     if (a.avg_hr) subBits.push(`${a.avg_hr} bpm`);
     return `
-      <div class="workout-item">
+      <div class="workout-item clickable" data-jump-date="${a.date}">
         <div>
           <div class="workout-name">🏅 ${a.name}</div>
           <div class="workout-sub">${subBits.join(" · ")}</div>
@@ -800,7 +845,7 @@ function renderWorkoutsDrillCard(windowDays, selDate, rangeDays) {
   }).join("");
 
   const moreNote = list.length > visible.length
-    ? `<div class="empty-hint" style="margin-top:8px;">Showing latest ${visible.length} of ${list.length} workouts in ${rangeDays}D.</div>`
+    ? `<div class="empty-hint" style="margin-top:8px;">Showing latest ${visible.length} of ${list.length} workouts.</div>`
     : "";
 
   return `
@@ -817,19 +862,19 @@ function renderWorkoutsDrillCard(windowDays, selDate, rangeDays) {
 
 function renderOneDCardHtml(item, selDay, selDate) {
   const val = selDay.v[item.key];
+  const baseStats = getBaselineStats(item.key, selDate, 30);
+  const ev = evaluateItemForDay(item, selDay, baseStats);
   const gObj = getEffectiveGoalObj(item, selDay);
-  const hasGoal = gObj.value !== null;
-  const ev = (hasGoal || item.is_scale)
-    ? evaluateGoal(val, gObj.value, gObj.dir, item.key, item.is_scale)
-    : (item.is_binary
-        ? { tier: val >= 1 ? "green" : "none", pct: val >= 1 ? 1 : 0 }
-        : { tier: val !== null && val !== undefined ? "info" : "none", pct: val !== null && val !== undefined ? 1 : 0 });
+  const builtin = getBuiltinTarget(item);
 
-  const goalLine = hasGoal
-    ? `${gObj.dir === "lte" ? "≤" : "≥"} ${fmtVal(gObj.value, item.unit)}`
-    : (item.is_scale ? "Scale 1–10" : "Daily value");
-  const delta = deltaPillHtml(item, val, selDate);
-  const streak = (hasGoal || item.is_scale) ? computeStreakForMetric(item, selDate, 1) : null;
+  let targetLine = "Daily value";
+  if (ev.target !== undefined) targetLine = `${ev.source ? ev.source + " " : ""}${ev.dir === "lte" ? "≤" : "≥"} ${fmtVal(ev.target, item.unit)}`;
+  else if (item.is_scale) targetLine = "Scale 1–10";
+  else if (ev.source === "30D Norm") targetLine = "vs 30D Norm";
+
+  const delta = deltaPillHtml(item, val, selDate, baseStats);
+  const showStreak = gObj.value !== null || item.is_scale || Boolean(builtin);
+  const streak = showStreak ? computeStreakForMetric(item, selDate, 1) : null;
 
   return `
     <div class="one-d-card ${ev.tier === "gold" ? "gold-glow" : ""}">
@@ -839,7 +884,7 @@ function renderOneDCardHtml(item, selDay, selDate) {
         <div class="ring-center">${item.is_binary ? (val >= 1 ? "✓" : "—") : fmtCompact(val, item.unit)}</div>
       </div>
       <div class="one-d-title">${item.label}</div>
-      <div class="one-d-meta">${goalLine}${delta ? ` ${delta}` : ""}</div>
+      <div class="one-d-meta">${targetLine}${delta ? ` ${delta}` : ""}</div>
       <div class="one-d-foot">
         ${streak ? `<span class="streak-pill ${streak.current > 0 ? "hot" : ""}">🔥 ${streak.current}d</span><span class="streak-pill best">🏆 ${streak.allTimeBest}d</span>` : ""}
         <button class="mini-btn" data-edit-metric="${item.key}">🎯</button>
@@ -851,13 +896,19 @@ function renderOneDCardHtml(item, selDay, selDate) {
 function renderDrillDownView(container, catKey, selDate) {
   const cat = OVERVIEW_CATEGORIES.find((c) => c.key === catKey) || OVERVIEW_CATEGORIES[0];
   const allItems = getCatalog().filter((c) => c.category === catKey);
+  const todayStr = localDateStr(0);
+  const omittingToday = chartRange > 1 && excludeToday && selDate === todayStr;
+
   const windowDays = getDateWindow(selDate, chartRange).map((w) => ({ ...w, data: getMergedDay(w.date) }));
+  const calcDays = omittingToday
+    ? getDateWindow(localDateStr(-1), chartRange).map((w) => ({ ...w, data: getMergedDay(w.date) }))
+    : windowDays;
   const selDay = windowDays[windowDays.length - 1].data;
 
-  // For expanding collapsed items during 1D view, provide a 7D mini-chart inside the drawer
   const fallback7Days = chartRange === 1
     ? getDateWindow(selDate, 7).map((w) => ({ ...w, data: getMergedDay(w.date) }))
     : windowDays;
+  const fallback7Calc = chartRange === 1 ? fallback7Days : calcDays;
 
   const q = drillQuery.trim().toLowerCase();
   const filtered = q ? allItems.filter((c) => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q)) : allItems;
@@ -870,16 +921,16 @@ function renderDrillDownView(container, catKey, selDate) {
     else others.push(item);
   });
 
-  // Range-aware top summary card
+  const rangeSuffix = omittingToday ? `${chartRange}D · excl. today` : `${chartRange}D`;
   let topExtras = "";
   if (catKey === "activity") {
-    topExtras = renderWorkoutsDrillCard(windowDays, selDate, chartRange);
+    topExtras = renderWorkoutsDrillCard(calcDays, selDate, chartRange);
   } else if (catKey === "food_drink") {
-    const em = renderEnergyAndMacrosRange(windowDays, chartRange);
-    if (em) topExtras = `<div class="workout-card"><div class="cat-title">Energy Balance & Macros (${chartRange}D)</div>${em}</div>`;
+    const em = renderEnergyAndMacrosRange(calcDays, chartRange);
+    if (em) topExtras = `<div class="workout-card"><div class="cat-title">Energy Balance & Macros (${rangeSuffix})</div>${em}</div>`;
   } else if (catKey === "sleep") {
-    const ss = renderSleepStagesRange(windowDays, chartRange);
-    if (ss) topExtras = `<div class="workout-card"><div class="cat-title">Sleep Stages (${chartRange === 1 ? formatShortDate(selDate) : `${chartRange}D Avg`})</div>${ss}</div>`;
+    const ss = renderSleepStagesRange(calcDays);
+    if (ss) topExtras = `<div class="workout-card"><div class="cat-title">Sleep Stages (${chartRange === 1 ? formatShortDate(selDate) : `${rangeSuffix} Avg`})</div>${ss}</div>`;
   }
 
   let featuredHtml = "";
@@ -889,13 +940,13 @@ function renderDrillDownView(container, catKey, selDate) {
       : "";
   } else {
     featuredHtml = featured.map((item) => {
-      const b = buildMetricVisual(item, windowDays, selDate, chartRange);
+      const b = buildMetricVisual(item, windowDays, calcDays, selDate, chartRange, omittingToday);
       return `
         <div class="chart-card">
           <div class="chart-top">
             <div>
               <div class="chart-title">${item.label}${b.deltaHtml}</div>
-              <div class="chart-meta">Selected: ${b.selValText} · ${b.avgText}${b.goalText}</div>
+              <div class="chart-meta">Selected: ${b.selValText} · ${b.avgText}${b.targetText}</div>
             </div>
             <button class="mini-btn" data-edit-metric="${item.key}" title="Edit goal or Main pin">🎯</button>
           </div>
@@ -911,11 +962,11 @@ function renderDrillDownView(container, catKey, selDate) {
     const rows = others.map((item) => {
       const isOpen = expandAllExtra || expandedKeys.has(item.key);
       const effRange = chartRange === 1 ? 7 : chartRange;
-      const b = buildMetricVisual(item, fallback7Days, selDate, effRange);
+      const b = buildMetricVisual(item, fallback7Days, fallback7Calc, selDate, effRange, omittingToday);
       const tier = b.selEval.tier;
       const subText = chartRange === 1
-        ? (b.deltaHtml ? b.deltaHtml : "Tap for 7D trend")
-        : `${chartRange}D ${b.avgText}`;
+        ? `${b.targetText ? b.targetText.replace(/^ · /, "") : "Daily value"}${b.deltaHtml ? ` ${b.deltaHtml}` : ""}`
+        : `${chartRange}D ${b.avgText}${b.targetText}`;
       return `
         <div class="all-row tier-${tier}">
           <div class="all-row-head" data-toggle-key="${item.key}">
@@ -925,7 +976,7 @@ function renderDrillDownView(container, catKey, selDate) {
             </div>
             <div class="all-row-right">
               <span class="all-row-val">${b.selValText}</span>
-              <span class="health-dot tier-${tier}" title="Status: ${tier}"></span>
+              <span class="health-dot tier-${tier}" title="${b.selEval.source || "Status"}: ${tier}"></span>
               <span style="color:var(--muted); font-size:12px;">${isOpen ? "▴" : "▾"}</span>
             </div>
           </div>
@@ -952,6 +1003,13 @@ function renderDrillDownView(container, catKey, selDate) {
     `;
   }
 
+  const exclBtnHtml = chartRange > 1 && selDate === todayStr
+    ? `<div class="excl-bar">
+         <span class="source-sub">${excludeToday ? "Averages use completed days (excluding in-progress today)." : "Averages include in-progress today."}</span>
+         <button class="mini-btn ${excludeToday ? "active-chip" : ""}" id="toggleExclTodayBtn">${excludeToday ? "✓ Excl. Today" : "+ Excl. Today"}</button>
+       </div>`
+    : "";
+
   container.innerHTML = `
     <div class="drill-head">
       <button class="back-btn" id="drillBackBtn">← Overview</button>
@@ -966,6 +1024,7 @@ function renderDrillDownView(container, catKey, selDate) {
       </div>
     </div>
     ${renderDateHeader()}
+    ${exclBtnHtml}
     ${topExtras}
     ${allItems.length > 6 ? `<input type="text" class="search-input" id="drillSearchInput" placeholder="Search all ${allItems.length} ${cat.title.toLowerCase()} metrics..." value="${drillQuery.replace(/"/g, "&quot;")}" />` : ""}
     ${featuredHtml || (!othersHtml ? `<div class="empty-hint" style="text-align:center; padding:18px;">No metrics match "${drillQuery}".</div>` : "")}
@@ -975,12 +1034,8 @@ function renderDrillDownView(container, catKey, selDate) {
   bindDateHeader();
   document.getElementById("drillBackBtn").onclick = () => { drillCategory = null; renderOverviewTab(); };
   document.getElementById("toggleHeatmapBtn").onclick = () => {
-    if (chartRange === 1) {
-      chartRange = 30;
-      drillViewMode = "heatmap";
-    } else {
-      drillViewMode = drillViewMode === "heatmap" ? "chart" : "heatmap";
-    }
+    if (chartRange === 1) { chartRange = 30; drillViewMode = "heatmap"; }
+    else drillViewMode = drillViewMode === "heatmap" ? "chart" : "heatmap";
     renderOverviewTab();
   };
   container.querySelectorAll("[data-range]").forEach((btn) => {
@@ -988,6 +1043,17 @@ function renderDrillDownView(container, catKey, selDate) {
       chartRange = Number(btn.dataset.range);
       if (chartRange === 1) drillViewMode = "chart";
       renderOverviewTab();
+    };
+  });
+
+  const exclBtn = document.getElementById("toggleExclTodayBtn");
+  if (exclBtn) exclBtn.onclick = () => { excludeToday = !excludeToday; renderOverviewTab(); };
+
+  container.querySelectorAll("[data-jump-date]").forEach((el) => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      const targetDate = el.dataset.jumpDate;
+      if (targetDate && targetDate !== selDate) setCurrentDate(targetDate);
     };
   });
 
@@ -1025,18 +1091,73 @@ function renderDrillDownView(container, catKey, selDate) {
   });
 }
 
-/* --- Goals & Display Settings Modal --- */
+/* --- Goals & Layout Settings Modal (#39) --- */
 function renderGoalsModalList() {
   const tabsEl = document.getElementById("goalsCatTabs");
   const listEl = document.getElementById("goalsFormList");
-  const allCats = [{ key: "all", title: "All" }, ...OVERVIEW_CATEGORIES];
+  const searchEl = document.getElementById("goalsSearch");
+  const allTabs = [
+    { key: "layout", title: "⚙ Layout" },
+    { key: "all", title: "All" },
+    ...OVERVIEW_CATEGORIES
+  ];
 
-  tabsEl.innerHTML = allCats.map((c) => `
+  tabsEl.innerHTML = allTabs.map((c) => `
     <button class="pill-tab ${modalCat === c.key ? "active" : ""}" data-mcat="${c.key}">${c.title}</button>
   `).join("");
   tabsEl.querySelectorAll("[data-mcat]").forEach((b) => {
     b.onclick = () => { modalCat = b.dataset.mcat; renderGoalsModalList(); };
   });
+
+  searchEl.classList.toggle("hidden", modalCat === "layout");
+  listEl.innerHTML = "";
+
+  if (modalCat === "layout") {
+    const catalog = getCatalog();
+    const heroSec = document.createElement("div");
+    heroSec.innerHTML = `<div class="cat-title" style="margin:4px 0 8px;">Top 4 Hero Rings</div>`;
+    for (let slot = 0; slot < 4; slot++) {
+      const row = document.createElement("div");
+      row.className = "goal-row";
+      const opts = catalog.map((c) => `<option value="${c.key}" ${draftHero[slot] === c.key ? "selected" : ""}>${c.label}</option>`).join("");
+      row.innerHTML = `
+        <div class="source-name">Ring ${slot + 1}</div>
+        <select class="layout-select" data-hero-slot="${slot}">${opts}</select>
+      `;
+      row.querySelector("select").onchange = (e) => { draftHero[slot] = e.target.value; };
+      heroSec.appendChild(row);
+    }
+    listEl.appendChild(heroSec);
+
+    const catMap = {};
+    OVERVIEW_CATEGORIES.forEach((c) => { catMap[c.key] = c; });
+    const orderSec = document.createElement("div");
+    orderSec.innerHTML = `<div class="cat-title" style="margin:14px 0 8px;">Overview Section Order</div>`;
+    draftOrder.forEach((ck, idx) => {
+      const cat = catMap[ck];
+      if (!cat) return;
+      const row = document.createElement("div");
+      row.className = "goal-row";
+      row.innerHTML = `
+        <div class="source-name">${cat.icon} ${cat.title}</div>
+        <div class="cat-controls">
+          <button class="mini-btn" data-up="${idx}" ${idx === 0 ? "disabled" : ""}>↑</button>
+          <button class="mini-btn" data-dn="${idx}" ${idx === draftOrder.length - 1 ? "disabled" : ""}>↓</button>
+        </div>
+      `;
+      row.querySelector("[data-up]").onclick = () => {
+        [draftOrder[idx - 1], draftOrder[idx]] = [draftOrder[idx], draftOrder[idx - 1]];
+        renderGoalsModalList();
+      };
+      row.querySelector("[data-dn]").onclick = () => {
+        [draftOrder[idx], draftOrder[idx + 1]] = [draftOrder[idx + 1], draftOrder[idx]];
+        renderGoalsModalList();
+      };
+      orderSec.appendChild(row);
+    });
+    listEl.appendChild(orderSec);
+    return;
+  }
 
   const q = modalQuery.trim().toLowerCase();
   const items = getCatalog().filter((item) => {
@@ -1045,7 +1166,6 @@ function renderGoalsModalList() {
     return true;
   });
 
-  listEl.innerHTML = "";
   if (!items.length) {
     listEl.innerHTML = `<div class="empty-hint" style="padding:14px 0;">No matching metrics.</div>`;
     return;
@@ -1054,9 +1174,17 @@ function renderGoalsModalList() {
   items.forEach((item) => {
     const g = draftGoals[item.key] || { value: "", dir: item.default_dir || "gte" };
     const pinned = Boolean(draftMain[item.key]);
-    const defHint = item.default_goal !== undefined && item.default_goal !== null
-      ? `Default: ${item.default_dir === "lte" ? "≤" : "≥"} ${item.default_goal}${item.unit}`
-      : (item.is_scale ? "Default: 1–10 scale (9–10 crushed)" : (item.unit ? `Unit: ${item.unit}` : "No default goal"));
+    const builtin = getBuiltinTarget(item);
+    let defHint = item.unit ? `Unit: ${item.unit}` : "No default goal";
+    if (item.default_goal !== undefined && item.default_goal !== null) {
+      defHint = `Default: ${item.default_dir === "lte" ? "≤" : "≥"} ${item.default_goal}${item.unit}`;
+    } else if (builtin) {
+      defHint = `${builtin.source}: ${builtin.dir === "lte" ? "≤" : "≥"} ${builtin.value}${item.unit}`;
+    } else if (item.is_scale) {
+      defHint = "Scale 1–10 (9–10 crushed)";
+    } else if (getBiometricBandMode(item)) {
+      defHint = "Auto-graded vs 30D Norm";
+    }
 
     const row = document.createElement("div");
     row.className = "goal-row";
@@ -1068,7 +1196,7 @@ function renderGoalsModalList() {
       <div class="goal-ctrls">
         <button class="pin-btn ${pinned ? "active" : ""}" title="Show on main Overview card">Main</button>
         <button class="dir-btn ${g.dir}" title="Toggle goal direction (≥ or ≤)">${g.dir === "lte" ? "≤" : "≥"}</button>
-        <input type="number" step="any" min="0" class="goal-val-input" value="${g.value}" placeholder="${item.default_goal ?? "—"}" />
+        <input type="number" step="any" min="0" class="goal-val-input" value="${g.value}" placeholder="${item.default_goal ?? builtin?.value ?? "—"}" />
       </div>
     `;
 
@@ -1100,19 +1228,23 @@ function openGoalsModal(initialCat = "all", initialQuery = "") {
   modalQuery = initialQuery;
   draftGoals = {};
   draftMain = {};
+  draftHero = [...getHeroMetrics()];
+  draftOrder = getOrderedCategories().map((c) => c.key);
 
   getCatalog().forEach((item) => {
     draftMain[item.key] = isMetricOnMain(item);
     const raw = state.goals ? state.goals[item.key] : undefined;
+    const builtin = getBuiltinTarget(item);
+    const defDir = item.default_dir || (builtin ? builtin.dir : "gte");
     if (typeof raw === "number") {
-      draftGoals[item.key] = { value: String(raw), dir: item.default_dir || "gte" };
+      draftGoals[item.key] = { value: String(raw), dir: defDir };
     } else if (raw && typeof raw === "object") {
       draftGoals[item.key] = {
         value: raw.value !== null && raw.value !== undefined ? String(raw.value) : "",
-        dir: raw.dir === "lte" || raw.dir === "gte" ? raw.dir : (item.default_dir || "gte")
+        dir: raw.dir === "lte" || raw.dir === "gte" ? raw.dir : defDir
       };
     } else {
-      draftGoals[item.key] = { value: "", dir: item.default_dir || "gte" };
+      draftGoals[item.key] = { value: "", dir: defDir };
     }
   });
 
@@ -1135,10 +1267,12 @@ export function initOverviewTab() {
 
     getCatalog().forEach((item) => {
       const g = draftGoals[item.key];
+      const builtin = getBuiltinTarget(item);
+      const defDir = item.default_dir || (builtin ? builtin.dir : "gte");
       if (g) {
         const trimmed = String(g.value).trim();
         const parsed = trimmed === "" ? null : Number(trimmed);
-        const dirChanged = g.dir !== (item.default_dir || "gte");
+        const dirChanged = g.dir !== defDir;
         if ((parsed !== null && !isNaN(parsed) && parsed >= 0) || dirChanged) {
           nextGoals[item.key] = { value: parsed !== null && !isNaN(parsed) ? parsed : null, dir: g.dir };
         }
@@ -1150,6 +1284,8 @@ export function initOverviewTab() {
 
     state.goals = nextGoals;
     state.mainMetrics = nextMain;
+    state.heroMetrics = [...draftHero];
+    state.categoryOrder = [...draftOrder];
     modal.classList.remove("open");
     markConfigPending();
   };
