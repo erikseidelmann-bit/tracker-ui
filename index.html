@@ -9,13 +9,13 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Shared Metallic Gold SVG Gradient for Crushed-Goal Rings -->
+  <!-- Luminous Champagne-Gold SVG Gradient (distinct from Warm Orange Close tier) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#fef9c3" />
-        <stop offset="30%" stop-color="#facc15" />
-        <stop offset="68%" stop-color="#eab308" />
+        <stop offset="0%" stop-color="#fffbeb" />
+        <stop offset="28%" stop-color="#fef08a" />
+        <stop offset="62%" stop-color="#facc15" />
         <stop offset="100%" stop-color="#ca8a04" />
       </linearGradient>
     </defs>
@@ -56,7 +56,8 @@
 
     <div class="drawer-box hidden" id="addMetricBox">
       <div class="add-row">
-        <input type="text" id="newMetricInput" placeholder="New metric (e.g. reading_mins)" />
+        <input type="text" id="newMetricInput" placeholder="New metric (e.g. weight, reading_mins)" />
+        <input type="text" id="newMetricUnit" placeholder="Unit (lbs)" style="width:92px; flex:none;" />
       </div>
       <div class="add-row" style="align-items:center;">
         <select id="newMetricType" style="flex:1;">
@@ -67,6 +68,21 @@
           ±
           <input type="number" id="newMetricStep" class="step-input" step="any" min="0.01" value="1" />
         </label>
+      </div>
+      <div class="add-row" style="align-items:center;">
+        <select id="newMetricCat" style="flex:1;" title="Overview section">
+          <option value="vitals">Overview: Recovery & Vitals</option>
+          <option value="activity">Overview: Activity</option>
+          <option value="sleep">Overview: Sleep</option>
+          <option value="food_drink">Overview: Food & Drink</option>
+          <option value="mind_env" selected>Overview: Mood & Env</option>
+          <option value="habits">Overview: Habits & Tags</option>
+        </select>
+        <select id="newMetricChart" title="Trend chart style">
+          <option value="auto">Chart: Auto</option>
+          <option value="line">Chart: Line</option>
+          <option value="bar">Chart: Bar</option>
+        </select>
         <button id="addMetricBtn">Save</button>
       </div>
     </div>
@@ -152,7 +168,7 @@
       <div class="source-sub" style="margin-bottom:10px;">
         Toggle <b>Main</b> to pin onto the Overview card, tap <b>≥ / ≤</b> for direction, and enter a target (blank = default/none).
       </div>
-      <input type="text" id="goalsSearch" placeholder="Search metrics (e.g. Iron, Calcium, Steps)..." style="margin-bottom:8px;" />
+      <input type="text" id="goalsSearch" placeholder="Search metrics (e.g. Iron, Calcium, Weight)..." style="margin-bottom:8px;" />
       <div class="pill-tabs" id="goalsCatTabs"></div>
       <div class="modal-scroll" id="goalsFormList"></div>
       <div class="modal-actions">

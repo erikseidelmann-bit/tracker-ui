@@ -2,11 +2,11 @@ import { ghGet, ghPut, ghDispatchWorkflow, parseCSVLine, lookupLiveCity } from "
 
 export const DEFAULT_METRICS = ["mood", "energy_level", "water", "coffees", "alcoholic_drinks"];
 export const DEFAULT_METRIC_CONFIG = {
-  mood: { type: "scale", min: 1, max: 10 },
-  energy_level: { type: "scale", min: 1, max: 10 },
-  water: { type: "number", step: 0.5 },
-  coffees: { type: "number", step: 1 },
-  alcoholic_drinks: { type: "number", step: 1 }
+  mood: { type: "scale", min: 1, max: 10, unit: "/10", category: "mind_env", chart: "bar" },
+  energy_level: { type: "scale", min: 1, max: 10, unit: "/10", category: "mind_env", chart: "bar" },
+  water: { type: "number", step: 0.5, unit: "L", category: "food_drink", chart: "bar" },
+  coffees: { type: "number", step: 1, unit: "", category: "food_drink", chart: "bar" },
+  alcoholic_drinks: { type: "number", step: 1, unit: "", category: "food_drink", chart: "bar" }
 };
 export const DEFAULT_TAGS = [
   "basic_exercise", "evening_fibre", "hobby", "homemade_meals", "morning_hydration",
@@ -14,7 +14,16 @@ export const DEFAULT_TAGS = [
   "traveling_personal", "traveling_work", "weed"
 ];
 export const DEFAULT_CATEGORIES = ["Body", "Mind", "Habits", "Social", "Uncategorized"];
+export const OVERVIEW_CATEGORIES = [
+  { key: "activity", title: "Activity", icon: "🏃" },
+  { key: "sleep", title: "Sleep", icon: "🌙" },
+  { key: "food_drink", title: "Food & Drink", icon: "🥗" },
+  { key: "vitals", title: "Recovery & Vitals", icon: "❤️" },
+  { key: "mind_env", title: "Mood & Environment", icon: "☀️" },
+  { key: "habits", title: "Habits & Tags", icon: "🏷️" }
+];
 export const LOC_PRIORITY = { manual: 4, pwa_gps: 3, garmin_gps: 2 };
+const LINE_HINTS = ["weight", "mass", "fat", "bmi", "rhr", "hrv", "heart_rate", "spo2", "temp", "pressure", "resp"];
 
 export function localDateStr(offsetDays = 0) {
   const d = new Date();
@@ -108,15 +117,27 @@ export function saveConfig(next) {
   localStorage.setItem("tracker_config", JSON.stringify(config));
 }
 
+function inferCategory(metric) {
+  const ml = metric.toLowerCase();
+  if (["weight", "mass", "fat", "bp", "hr", "hrv"].some((w) => ml.includes(w))) return "vitals";
+  if (["water", "coffee", "alcohol", "calor", "protein", "meal"].some((w) => ml.includes(w))) return "food_drink";
+  if (["sleep", "nap", "bed"].some((w) => ml.includes(w))) return "sleep";
+  if (["step", "run", "bike", "climb", "ski", "workout"].some((w) => ml.includes(w))) return "activity";
+  return "mind_env";
+}
+
 export function getMetricConfig(metric) {
-  const cfg = state.metricConfig && state.metricConfig[metric];
-  if (cfg && cfg.type === "scale") return { type: "scale", min: 1, max: 10 };
-  if (cfg && cfg.type === "number") {
-    const s = Number(cfg.step);
-    return { type: "number", step: s > 0 ? cleanFloat(s) : 1 };
+  const def = DEFAULT_METRIC_CONFIG[metric] || {};
+  const cfg = (state.metricConfig && state.metricConfig[metric]) || {};
+  const unit = cfg.unit !== undefined ? String(cfg.unit) : (def.unit || "");
+  const category = cfg.category || def.category || inferCategory(metric);
+  const chart = cfg.chart || def.chart || "auto";
+
+  if (cfg.type === "scale" || (!cfg.type && def.type === "scale")) {
+    return { type: "scale", min: 1, max: 10, unit, category, chart };
   }
-  if (DEFAULT_METRIC_CONFIG[metric]) return { ...DEFAULT_METRIC_CONFIG[metric] };
-  return { type: "number", step: 1 };
+  const s = Number(cfg.step ?? def.step ?? 1);
+  return { type: "number", step: s > 0 ? cleanFloat(s) : 1, unit, category, chart };
 }
 
 export function normalizeConfig() {
@@ -183,29 +204,61 @@ export function setCurrentDate(dateStr) {
   notify();
 }
 
-/* --- Dynamic Catalog, Goal & Streak Engine --- */
+/* --- Dynamic Catalog, Baselines, Goals & Streaks --- */
 export function getCatalog() {
   const base = (state.dashboardData && Array.isArray(state.dashboardData.catalog))
-    ? [...state.dashboardData.catalog]
+    ? state.dashboardData.catalog.map((c) => ({ ...c }))
     : [];
-  const seen = new Set(base.map((c) => c.key));
+  const byKey = {};
+  base.forEach((c) => { byKey[c.key] = c; });
 
-  // Ensure any newly created local metrics/tags are immediately visible even before cloud rebuild
   const coreManual = { water: "water_l", coffees: "coffees", alcoholic_drinks: "alcohol", mood: "mood", energy_level: "energy" };
   state.knownMetrics.forEach((m) => {
     const key = coreManual[m] || `manual_${m}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      base.push({ key, label: m.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), unit: "", category: "mind_env", default_main: false, default_dir: "gte" });
+    const mcfg = getMetricConfig(m);
+    const autoChart = mcfg.chart === "auto"
+      ? (LINE_HINTS.some((h) => m.toLowerCase().includes(h)) ? "line" : "bar")
+      : mcfg.chart;
+
+    if (byKey[key]) {
+      // Live override for custom manual metrics so category/unit/chart updates take effect immediately
+      if (!coreManual[m]) {
+        byKey[key].category = mcfg.category;
+        if (mcfg.unit) byKey[key].unit = mcfg.unit;
+        byKey[key].chart = autoChart;
+      }
+    } else {
+      const entry = {
+        key,
+        label: m.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        unit: mcfg.unit || "",
+        category: mcfg.category,
+        chart: autoChart,
+        default_main: false,
+        default_dir: "gte"
+      };
+      base.push(entry);
+      byKey[key] = entry;
     }
   });
+
   state.knownTags.forEach((t) => {
     const key = `tag_${t}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      base.push({ key, label: t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), unit: "", category: "habits", default_main: false, default_dir: "gte", is_binary: true });
+    if (!byKey[key]) {
+      const entry = {
+        key,
+        label: t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        unit: "",
+        category: "habits",
+        default_main: false,
+        default_dir: "gte",
+        is_binary: true
+      };
+      base.push(entry);
+      byKey[key] = entry;
     }
   });
+
   return base;
 }
 
@@ -227,8 +280,8 @@ export function getMergedDay(dateStr) {
   const raw = days.find((d) => d.date === dateStr);
   const v = raw && raw.v ? { ...raw.v } : {};
   const meta = raw && raw.meta ? { ...raw.meta } : {};
+  const activities = raw && Array.isArray(raw.activities) ? raw.activities : [];
 
-  // Blend local Log metrics live (works offline)
   const localM = state.metricsByDate[dateStr];
   if (localM) {
     Object.entries(localM).forEach(([m, val]) => {
@@ -242,7 +295,6 @@ export function getMergedDay(dateStr) {
     });
   }
 
-  // Blend local Log tags live
   const localTags = state.tagsByDate[dateStr];
   if (Array.isArray(localTags) && localTags.length > 0) {
     const set = new Set(localTags);
@@ -252,7 +304,24 @@ export function getMergedDay(dateStr) {
   const wx = state.weatherByDate[dateStr];
   if (wx && wx.city && !meta.city) meta.city = wx.city;
 
-  return { date: dateStr, v, meta };
+  return { date: dateStr, v, meta, activities };
+}
+
+export function getBaselineStats(key, endDateStr, windowDays = 30) {
+  const [y, m, d] = endDateStr.split("-").map(Number);
+  const vals = [];
+  for (let i = 1; i <= windowDays; i++) {
+    const dt = new Date(y, m - 1, d - i);
+    const ds = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+    const day = getMergedDay(ds);
+    const val = day.v[key];
+    if (val !== null && val !== undefined && !isNaN(Number(val))) vals.push(Number(val));
+  }
+  if (vals.length < 3) return null;
+  const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const variance = vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length;
+  const std = Math.sqrt(variance);
+  return { mean, std, low: mean - std, high: mean + std, n: vals.length };
 }
 
 export function getEffectiveGoalObj(item, dayObj) {
@@ -267,9 +336,7 @@ export function getEffectiveGoalObj(item, dayObj) {
     if (rawCustom.value !== null && rawCustom.value !== undefined && rawCustom.value !== "" && !isNaN(Number(rawCustom.value))) {
       customVal = Number(rawCustom.value);
     }
-    if (rawCustom.dir === "gte" || rawCustom.dir === "lte") {
-      customDir = rawCustom.dir;
-    }
+    if (rawCustom.dir === "gte" || rawCustom.dir === "lte") customDir = rawCustom.dir;
   }
 
   const dir = customDir || item.default_dir || "gte";
@@ -310,7 +377,6 @@ export function evaluateGoal(val, goalVal, dir = "gte", metricKey = "") {
     return { tier: "red", pct: 0.35, ratio, hit: false };
   }
 
-  // dir === "gte"
   if (g <= 0) return { tier: "green", pct: 1, ratio: 1, hit: true };
   const ratio = v / g;
   const pct = Math.max(0, Math.min(1, ratio));
@@ -543,7 +609,7 @@ export async function syncWithGitHub(onNeedSettings) {
     state.locationsByDate = mergedLocs;
     state.pendingLocationDates = [];
 
-    // 4. ui_config.json (categories, metrics, goals, mainMetrics)
+    // 4. ui_config.json
     const remoteUi = await ghGet(config, "ui_config.json");
     if (state.configPending) {
       const payload = JSON.stringify({
@@ -573,7 +639,6 @@ export async function syncWithGitHub(onNeedSettings) {
       } catch (_) {}
     }
 
-    // 5. Pull weather, sync status, dashboard_data.json, insights_data.json
     await refreshCloudArtifacts();
 
     normalizeConfig();

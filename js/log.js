@@ -1,7 +1,8 @@
 import {
-  state, appView, localDateStr, formatDisplayDate, formatRelativeTime, formatShortDate,
-  maxAllowedDateStr, cleanFloat, getMetricConfig, normalizeConfig, markPending,
-  markConfigPending, shiftCurrentDate, setCurrentDate, forceSyncAllSources
+  state, appView, OVERVIEW_CATEGORIES, localDateStr, formatDisplayDate,
+  formatRelativeTime, formatShortDate, maxAllowedDateStr, cleanFloat,
+  getMetricConfig, normalizeConfig, markPending, markConfigPending,
+  shiftCurrentDate, setCurrentDate, forceSyncAllSources
 } from "./state.js";
 
 let addingMetric = false;
@@ -107,10 +108,10 @@ export function renderLogTab() {
 
   renderCategorySelect();
 
-  // Metrics
   const dayMetrics = state.metricsByDate[curDate] || {};
   const mList = document.getElementById("metricsList");
   mList.innerHTML = "";
+  const isCore = (m) => ["mood", "energy_level", "water", "coffees", "alcoholic_drinks"].includes(m);
 
   state.knownMetrics.forEach((metric, idx) => {
     const mCfg = getMetricConfig(metric);
@@ -144,30 +145,63 @@ export function renderLogTab() {
 
       const ctrls = document.createElement("div");
       ctrls.className = "metric-edit-controls";
+
       const typeSel = document.createElement("select");
       typeSel.innerHTML = `<option value="number">Numeric</option><option value="scale">Scale (1–10)</option>`;
       typeSel.value = mCfg.type;
       typeSel.onchange = () => {
         state.metricConfig[metric] = typeSel.value === "scale"
-          ? { type: "scale", min: 1, max: 10 }
-          : { type: "number", step: mCfg.step || 1 };
+          ? { ...mCfg, type: "scale", min: 1, max: 10 }
+          : { ...mCfg, type: "number", step: mCfg.step || 1 };
         markConfigPending();
       };
       ctrls.appendChild(typeSel);
 
       if (mCfg.type === "number") {
         const lbl = document.createElement("label");
-        lbl.className = "step-wrap"; lbl.textContent = "Step ±";
+        lbl.className = "step-wrap"; lbl.textContent = "±";
         const inp = document.createElement("input");
         inp.type = "number"; inp.step = "any"; inp.min = "0.01"; inp.value = mCfg.step;
         inp.onchange = () => {
           const p = Number(inp.value);
-          state.metricConfig[metric] = { type: "number", step: p > 0 ? cleanFloat(p) : 1 };
+          state.metricConfig[metric] = { ...mCfg, type: "number", step: p > 0 ? cleanFloat(p) : 1 };
           markConfigPending();
         };
         lbl.appendChild(inp);
         ctrls.appendChild(lbl);
       }
+
+      if (!isCore(metric)) {
+        const unitInp = document.createElement("input");
+        unitInp.type = "text"; unitInp.placeholder = "Unit"; unitInp.value = mCfg.unit || "";
+        unitInp.onchange = () => {
+          state.metricConfig[metric] = { ...mCfg, unit: unitInp.value.trim() };
+          markConfigPending();
+        };
+
+        const catSel = document.createElement("select");
+        OVERVIEW_CATEGORIES.forEach((c) => {
+          const opt = document.createElement("option");
+          opt.value = c.key; opt.textContent = c.title;
+          if (c.key === mCfg.category) opt.selected = true;
+          catSel.appendChild(opt);
+        });
+        catSel.onchange = () => {
+          state.metricConfig[metric] = { ...mCfg, category: catSel.value };
+          markConfigPending();
+        };
+
+        const chartSel = document.createElement("select");
+        chartSel.innerHTML = `<option value="auto">Auto</option><option value="line">Line</option><option value="bar">Bar</option>`;
+        chartSel.value = mCfg.chart || "auto";
+        chartSel.onchange = () => {
+          state.metricConfig[metric] = { ...mCfg, chart: chartSel.value };
+          markConfigPending();
+        };
+
+        ctrls.append(unitInp, catSel, chartSel);
+      }
+
       row.append(top, ctrls);
       mList.appendChild(row);
       return;
@@ -197,12 +231,13 @@ export function renderLogTab() {
       mList.appendChild(card);
     } else {
       const step = mCfg.step;
+      const unitStr = mCfg.unit ? ` ${mCfg.unit}` : "";
       const row = document.createElement("div");
       row.className = "metric-row";
       row.innerHTML = `
         <div class="metric-label-wrap">
           <span class="metric-name"></span>
-          <span class="step-hint">±${step}</span>
+          <span class="step-hint">±${step}${unitStr}</span>
         </div>
         <div class="stepper">
           <button data-act="dec">−</button>
@@ -349,15 +384,32 @@ export function initLogTab() {
   const stepWrap = document.getElementById("newMetricStepWrap");
   typeSel.onchange = () => stepWrap.classList.toggle("hidden", typeSel.value === "scale");
 
+  // Auto-suggest category when typing common metric names like "weight"
+  document.getElementById("newMetricInput").addEventListener("input", (e) => {
+    const v = e.target.value.toLowerCase();
+    const catSel = document.getElementById("newMetricCat");
+    const chartSel = document.getElementById("newMetricChart");
+    if (v.includes("weight") || v.includes("mass") || v.includes("fat")) {
+      catSel.value = "vitals";
+      chartSel.value = "line";
+    }
+  });
+
   const addMetric = () => {
     const name = document.getElementById("newMetricInput").value.trim().toLowerCase().replace(/\s+/g, "_");
     if (!name) return;
     const step = Number(document.getElementById("newMetricStep").value);
+    const unit = document.getElementById("newMetricUnit").value.trim();
+    const category = document.getElementById("newMetricCat").value || "mind_env";
+    const chart = document.getElementById("newMetricChart").value || "auto";
+
     if (!state.knownMetrics.includes(name)) state.knownMetrics.push(name);
     state.metricConfig[name] = typeSel.value === "scale"
-      ? { type: "scale", min: 1, max: 10 }
-      : { type: "number", step: step > 0 ? cleanFloat(step) : 1 };
+      ? { type: "scale", min: 1, max: 10, unit, category, chart }
+      : { type: "number", step: step > 0 ? cleanFloat(step) : 1, unit, category, chart };
+
     document.getElementById("newMetricInput").value = "";
+    document.getElementById("newMetricUnit").value = "";
     document.getElementById("newMetricStep").value = "1";
     markConfigPending();
   };
