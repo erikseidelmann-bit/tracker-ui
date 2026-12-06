@@ -1,0 +1,413 @@
+import {
+  state, appView, localDateStr, formatDisplayDate, formatRelativeTime, formatShortDate,
+  maxAllowedDateStr, cleanFloat, getMetricConfig, normalizeConfig, markPending,
+  markConfigPending, shiftCurrentDate, setCurrentDate, forceSyncAllSources
+} from "./state.js";
+
+let addingMetric = false;
+let editingMetrics = false;
+let addingTag = false;
+let editingTags = false;
+let showingSources = false;
+let forceSyncBusy = false;
+
+function setMetricValue(metric, newVal) {
+  const d = appView.currentDate;
+  if (!state.metricsByDate[d]) state.metricsByDate[d] = {};
+  if (newVal === "" || newVal === null || newVal === undefined || isNaN(Number(newVal))) {
+    delete state.metricsByDate[d][metric];
+  } else {
+    state.metricsByDate[d][metric] = cleanFloat(Number(newVal));
+  }
+  markPending(d);
+}
+
+function renderCategorySelect() {
+  const sel = document.getElementById("newTagCategory");
+  const prev = sel.value;
+  sel.innerHTML = "";
+  state.categories.forEach((cat) => {
+    const opt = document.createElement("option");
+    opt.value = cat;
+    opt.textContent = cat;
+    sel.appendChild(opt);
+  });
+  sel.value = prev && state.categories.includes(prev) ? prev : "Uncategorized";
+}
+
+function renderSourcesPanel() {
+  const toggleBtn = document.getElementById("toggleSourcesBtn");
+  const card = document.getElementById("sourcesCard");
+  toggleBtn.textContent = showingSources ? "▴ Hide" : "▾ Show";
+  toggleBtn.classList.toggle("active", showingSources);
+  card.classList.toggle("hidden", !showingSources);
+
+  const listEl = document.getElementById("sourcesList");
+  listEl.innerHTML = "";
+  const statusData = state.syncStatus && state.syncStatus.sources;
+  if (!statusData) {
+    listEl.innerHTML = `<div class="empty-hint">Sync with GitHub to load source status.</div>`;
+    return;
+  }
+
+  ["garmin", "weather", "cronometer", "manual", "master"].forEach((key) => {
+    const s = statusData[key];
+    if (!s) return;
+    const ts = s.last_checked || s.last_updated;
+    const row = document.createElement("div");
+    row.className = "source-row";
+    row.innerHTML = `
+      <div>
+        <div class="source-name">${s.label}</div>
+        <div class="source-sub">${s.mode}${s.days ? ` · ${s.days}d` : ""}</div>
+      </div>
+      <div class="source-right" title="${ts ? new Date(ts).toLocaleString() : "Never"}">
+        <div class="source-time">${formatRelativeTime(ts)}</div>
+        <div class="source-date">thru ${formatShortDate(s.latest_date)}</div>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+}
+
+export function openSourcesDrawer() {
+  showingSources = true;
+  renderSourcesPanel();
+  document.getElementById("sourcesSection").scrollIntoView({ behavior: "smooth" });
+}
+
+export function renderLogTab() {
+  normalizeConfig();
+  const curDate = appView.currentDate;
+  const maxD = maxAllowedDateStr();
+  const picker = document.getElementById("datePicker");
+  picker.max = maxD;
+  picker.value = curDate;
+  document.getElementById("dateLabel").textContent = formatDisplayDate(curDate);
+  document.getElementById("nextDay").disabled = curDate >= maxD;
+
+  const addMetricBtn = document.getElementById("toggleAddMetricBtn");
+  addMetricBtn.textContent = addingMetric ? "✕ Close" : "+ Add";
+  addMetricBtn.classList.toggle("active", addingMetric);
+  document.getElementById("addMetricBox").classList.toggle("hidden", !addingMetric);
+
+  const editMetricsBtn = document.getElementById("toggleEditMetricsBtn");
+  editMetricsBtn.textContent = editingMetrics ? "✓ Done" : "✎ Edit";
+  editMetricsBtn.classList.toggle("active", editingMetrics);
+
+  const addTagBtn = document.getElementById("toggleAddTagBtn");
+  addTagBtn.textContent = addingTag ? "✕ Close" : "+ Add";
+  addTagBtn.classList.toggle("active", addingTag);
+  document.getElementById("addTagBox").classList.toggle("hidden", !addingTag);
+
+  const orgBtn = document.getElementById("toggleEditTagsBtn");
+  orgBtn.textContent = editingTags ? "✓ Done" : "✎ Organize";
+  orgBtn.classList.toggle("active", editingTags);
+  document.getElementById("addCategoryBar").classList.toggle("hidden", !editingTags);
+
+  renderCategorySelect();
+
+  // Metrics
+  const dayMetrics = state.metricsByDate[curDate] || {};
+  const mList = document.getElementById("metricsList");
+  mList.innerHTML = "";
+
+  state.knownMetrics.forEach((metric, idx) => {
+    const mCfg = getMetricConfig(metric);
+    const val = dayMetrics[metric] ?? "";
+
+    if (editingMetrics) {
+      const row = document.createElement("div");
+      row.className = "metric-row edit-card";
+      const top = document.createElement("div");
+      top.className = "metric-top";
+      const nameEl = document.createElement("span");
+      nameEl.className = "metric-name";
+      nameEl.textContent = metric.replace(/_/g, " ");
+
+      const orderCtrls = document.createElement("div");
+      orderCtrls.className = "cat-controls";
+      const up = document.createElement("button");
+      up.className = "mini-btn"; up.textContent = "↑"; up.disabled = idx <= 0;
+      up.onclick = () => {
+        [state.knownMetrics[idx - 1], state.knownMetrics[idx]] = [state.knownMetrics[idx], state.knownMetrics[idx - 1]];
+        markConfigPending();
+      };
+      const dn = document.createElement("button");
+      dn.className = "mini-btn"; dn.textContent = "↓"; dn.disabled = idx >= state.knownMetrics.length - 1;
+      dn.onclick = () => {
+        [state.knownMetrics[idx], state.knownMetrics[idx + 1]] = [state.knownMetrics[idx + 1], state.knownMetrics[idx]];
+        markConfigPending();
+      };
+      orderCtrls.append(up, dn);
+      top.append(nameEl, orderCtrls);
+
+      const ctrls = document.createElement("div");
+      ctrls.className = "metric-edit-controls";
+      const typeSel = document.createElement("select");
+      typeSel.innerHTML = `<option value="number">Numeric</option><option value="scale">Scale (1–10)</option>`;
+      typeSel.value = mCfg.type;
+      typeSel.onchange = () => {
+        state.metricConfig[metric] = typeSel.value === "scale"
+          ? { type: "scale", min: 1, max: 10 }
+          : { type: "number", step: mCfg.step || 1 };
+        markConfigPending();
+      };
+      ctrls.appendChild(typeSel);
+
+      if (mCfg.type === "number") {
+        const lbl = document.createElement("label");
+        lbl.className = "step-wrap"; lbl.textContent = "Step ±";
+        const inp = document.createElement("input");
+        inp.type = "number"; inp.step = "any"; inp.min = "0.01"; inp.value = mCfg.step;
+        inp.onchange = () => {
+          const p = Number(inp.value);
+          state.metricConfig[metric] = { type: "number", step: p > 0 ? cleanFloat(p) : 1 };
+          markConfigPending();
+        };
+        lbl.appendChild(inp);
+        ctrls.appendChild(lbl);
+      }
+      row.append(top, ctrls);
+      mList.appendChild(row);
+      return;
+    }
+
+    if (mCfg.type === "scale") {
+      const card = document.createElement("div");
+      card.className = "metric-row scale-card";
+      const top = document.createElement("div");
+      top.className = "metric-top";
+      const nameEl = document.createElement("span");
+      nameEl.className = "metric-name"; nameEl.textContent = metric.replace(/_/g, " ");
+      const badge = document.createElement("span");
+      badge.className = "scale-val"; badge.textContent = val !== "" ? `${val} / 10` : "–";
+      top.append(nameEl, badge);
+
+      const grid = document.createElement("div");
+      grid.className = "scale-grid";
+      for (let n = 1; n <= 10; n++) {
+        const btn = document.createElement("button");
+        btn.className = "scale-btn" + (val !== "" && Number(val) === n ? " active" : "");
+        btn.textContent = n;
+        btn.onclick = () => setMetricValue(metric, val !== "" && Number(val) === n ? "" : n);
+        grid.appendChild(btn);
+      }
+      card.append(top, grid);
+      mList.appendChild(card);
+    } else {
+      const step = mCfg.step;
+      const row = document.createElement("div");
+      row.className = "metric-row";
+      row.innerHTML = `
+        <div class="metric-label-wrap">
+          <span class="metric-name"></span>
+          <span class="step-hint">±${step}</span>
+        </div>
+        <div class="stepper">
+          <button data-act="dec">−</button>
+          <input type="number" step="any" value="${val}" placeholder="–" />
+          <button data-act="inc">+</button>
+        </div>
+      `;
+      row.querySelector(".metric-name").textContent = metric.replace(/_/g, " ");
+      const input = row.querySelector("input");
+      const updateInput = (v) => {
+        if (v === "" || v === null || isNaN(Number(v))) { setMetricValue(metric, ""); input.value = ""; }
+        else { const c = cleanFloat(Number(v)); setMetricValue(metric, c); input.value = c; }
+      };
+      row.querySelector('[data-act="dec"]').onclick = () => updateInput(Math.max(0, (Number(input.value) || 0) - step));
+      row.querySelector('[data-act="inc"]').onclick = () => updateInput((Number(input.value) || 0) + step);
+      input.onchange = () => updateInput(input.value);
+      mList.appendChild(row);
+    }
+  });
+
+  // Tags
+  const dayTags = new Set(state.tagsByDate[curDate] || []);
+  const tContainer = document.getElementById("tagsContainer");
+  tContainer.innerHTML = "";
+  const customCats = state.categories.filter((c) => c !== "Uncategorized");
+
+  state.categories.forEach((cat) => {
+    const catTags = state.knownTags.filter((t) => (state.tagCategories[t] || "Uncategorized") === cat).sort();
+    if (!editingTags && !catTags.length) return;
+
+    const sec = document.createElement("div");
+    sec.className = "cat-section";
+    const header = document.createElement("div");
+    header.className = "cat-header";
+    const title = document.createElement("div");
+    title.className = "cat-title"; title.textContent = cat;
+    header.appendChild(title);
+
+    if (editingTags && cat !== "Uncategorized") {
+      const idx = customCats.indexOf(cat);
+      const ctrls = document.createElement("div");
+      ctrls.className = "cat-controls";
+
+      const up = document.createElement("button");
+      up.className = "mini-btn"; up.textContent = "↑"; up.disabled = idx <= 0;
+      up.onclick = () => { [state.categories[idx - 1], state.categories[idx]] = [state.categories[idx], state.categories[idx - 1]]; markConfigPending(); };
+
+      const dn = document.createElement("button");
+      dn.className = "mini-btn"; dn.textContent = "↓"; dn.disabled = idx >= customCats.length - 1;
+      dn.onclick = () => { [state.categories[idx], state.categories[idx + 1]] = [state.categories[idx + 1], state.categories[idx]]; markConfigPending(); };
+
+      const ren = document.createElement("button");
+      ren.className = "mini-btn"; ren.textContent = "Rename";
+      ren.onclick = () => {
+        const next = prompt("Rename category:", cat);
+        const clean = next ? next.trim() : "";
+        if (!clean || clean === cat) return;
+        if (state.categories.some((c) => c.toLowerCase() === clean.toLowerCase())) { alert("Category already exists."); return; }
+        state.categories = state.categories.map((c) => (c === cat ? clean : c));
+        Object.keys(state.tagCategories).forEach((t) => { if (state.tagCategories[t] === cat) state.tagCategories[t] = clean; });
+        markConfigPending();
+      };
+
+      const del = document.createElement("button");
+      del.className = "mini-btn danger"; del.textContent = "Delete";
+      del.onclick = () => {
+        state.categories = state.categories.filter((c) => c !== cat);
+        Object.keys(state.tagCategories).forEach((t) => { if (state.tagCategories[t] === cat) state.tagCategories[t] = "Uncategorized"; });
+        markConfigPending();
+      };
+      ctrls.append(up, dn, ren, del);
+      header.appendChild(ctrls);
+    }
+
+    sec.appendChild(header);
+
+    if (!editingTags) {
+      const grid = document.createElement("div");
+      grid.className = "tags-grid";
+      catTags.forEach((tag) => {
+        const btn = document.createElement("button");
+        btn.className = "tag-chip" + (dayTags.has(tag) ? " active" : "");
+        btn.textContent = tag.replace(/_/g, " ");
+        btn.onclick = () => {
+          if (dayTags.has(tag)) dayTags.delete(tag); else dayTags.add(tag);
+          state.tagsByDate[curDate] = Array.from(dayTags).sort();
+          markPending(curDate);
+        };
+        grid.appendChild(btn);
+      });
+      sec.appendChild(grid);
+    } else if (!catTags.length) {
+      const hint = document.createElement("div");
+      hint.className = "empty-hint"; hint.textContent = "No tags yet — move tags here using the dropdowns.";
+      sec.appendChild(hint);
+    } else {
+      const list = document.createElement("div");
+      list.className = "tag-move-list";
+      catTags.forEach((tag) => {
+        const row = document.createElement("div");
+        row.className = "tag-move-row";
+        const nameEl = document.createElement("span");
+        nameEl.textContent = tag.replace(/_/g, " ");
+        const sel = document.createElement("select");
+        state.categories.forEach((c) => {
+          const opt = document.createElement("option");
+          opt.value = c; opt.textContent = c; if (c === cat) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.onchange = () => { state.tagCategories[tag] = sel.value; markConfigPending(); };
+        row.append(nameEl, sel);
+        list.appendChild(row);
+      });
+      sec.appendChild(list);
+    }
+    tContainer.appendChild(sec);
+  });
+
+  renderSourcesPanel();
+}
+
+export function initLogTab() {
+  const picker = document.getElementById("datePicker");
+  picker.addEventListener("click", () => { if (typeof picker.showPicker === "function") { try { picker.showPicker(); } catch (_) {} } });
+  picker.onchange = (e) => setCurrentDate(e.target.value);
+
+  document.getElementById("prevDay").onclick = () => shiftCurrentDate(-1);
+  document.getElementById("nextDay").onclick = () => shiftCurrentDate(1);
+  document.getElementById("todayBtn").onclick = () => setCurrentDate(localDateStr(0));
+
+  document.getElementById("toggleAddMetricBtn").onclick = () => {
+    addingMetric = !addingMetric; renderLogTab();
+    if (addingMetric) document.getElementById("newMetricInput").focus();
+  };
+  document.getElementById("toggleEditMetricsBtn").onclick = () => { editingMetrics = !editingMetrics; renderLogTab(); };
+  document.getElementById("toggleAddTagBtn").onclick = () => {
+    addingTag = !addingTag; renderLogTab();
+    if (addingTag) document.getElementById("newTagInput").focus();
+  };
+  document.getElementById("toggleEditTagsBtn").onclick = () => { editingTags = !editingTags; renderLogTab(); };
+  document.getElementById("toggleSourcesBtn").onclick = () => { showingSources = !showingSources; renderSourcesPanel(); };
+
+  const typeSel = document.getElementById("newMetricType");
+  const stepWrap = document.getElementById("newMetricStepWrap");
+  typeSel.onchange = () => stepWrap.classList.toggle("hidden", typeSel.value === "scale");
+
+  const addMetric = () => {
+    const name = document.getElementById("newMetricInput").value.trim().toLowerCase().replace(/\s+/g, "_");
+    if (!name) return;
+    const step = Number(document.getElementById("newMetricStep").value);
+    if (!state.knownMetrics.includes(name)) state.knownMetrics.push(name);
+    state.metricConfig[name] = typeSel.value === "scale"
+      ? { type: "scale", min: 1, max: 10 }
+      : { type: "number", step: step > 0 ? cleanFloat(step) : 1 };
+    document.getElementById("newMetricInput").value = "";
+    document.getElementById("newMetricStep").value = "1";
+    markConfigPending();
+  };
+
+  const addCat = () => {
+    const raw = document.getElementById("newCatInput").value.trim();
+    if (!raw) return;
+    const formatted = raw.charAt(0).toUpperCase() + raw.slice(1);
+    if (!state.categories.some((c) => c.toLowerCase() === formatted.toLowerCase())) {
+      state.categories.splice(state.categories.indexOf("Uncategorized"), 0, formatted);
+      markConfigPending();
+    }
+    document.getElementById("newCatInput").value = "";
+  };
+
+  const addTag = () => {
+    const name = document.getElementById("newTagInput").value.trim().toLowerCase().replace(/\s+/g, "_");
+    const cat = document.getElementById("newTagCategory").value || "Uncategorized";
+    if (!name) return;
+    if (!state.knownTags.includes(name)) { state.knownTags.push(name); state.knownTags.sort(); }
+    state.tagCategories[name] = cat;
+    document.getElementById("newTagInput").value = "";
+    markConfigPending();
+  };
+
+  document.getElementById("addMetricBtn").onclick = addMetric;
+  document.getElementById("addCatBtn").onclick = addCat;
+  document.getElementById("addTagBtn").onclick = addTag;
+  document.getElementById("newMetricInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addMetric(); });
+  document.getElementById("newCatInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addCat(); });
+  document.getElementById("newTagInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addTag(); });
+
+  document.getElementById("forceSyncAllBtn").onclick = async () => {
+    if (forceSyncBusy) return;
+    forceSyncBusy = true;
+    const btn = document.getElementById("forceSyncAllBtn");
+    const msgEl = document.getElementById("forceSyncMsg");
+    btn.disabled = true;
+    const setMsg = (txt, cls = "") => {
+      msgEl.textContent = txt;
+      msgEl.className = "force-msg" + (cls ? ` ${cls}` : "");
+    };
+    try {
+      const res = await forceSyncAllSources((txt) => setMsg(txt));
+      setMsg(res.msg, res.ok ? "ok" : "err");
+    } catch (err) {
+      setMsg("Force sync failed: " + err.message, "err");
+    } finally {
+      forceSyncBusy = false;
+      btn.disabled = false;
+    }
+  };
+}
