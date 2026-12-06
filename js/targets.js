@@ -5,9 +5,11 @@ export const AUTO_PROTECT_TAGS = [
   "traveling_work", "traveling_personal", "transit_day", "sick", "rest_day"
 ];
 
-// Curated clinical/sleep/vital targets when no custom goal is set
+// Curated clinical / sleep / nutrition targets when no custom goal is set
 const CLINICAL_TARGETS = {
   sleep_efficiency: { value: 85, dir: "gte", source: "Target" },
+  deep_hours: { value: 1.25, dir: "gte", source: "Target" },
+  rem_hours: { value: 1.5, dir: "gte", source: "Target" },
   deep_pct: { value: 15, dir: "gte", source: "Target" },
   rem_pct: { value: 20, dir: "gte", source: "Target" },
   awake_hours: { value: 0.75, dir: "lte", source: "Target" },
@@ -16,32 +18,44 @@ const CLINICAL_TARGETS = {
   sleep_lowest_spo2: { value: 90, dir: "gte", source: "Clinical" }
 };
 
-// Personal 30-day normal-band grading for biometrics without fixed numeric targets
+// Personal 30-day normal-band grading for metrics without fixed numeric targets
 // "gte" = higher than norm is better, "lte" = lower is better, "band" = inside +-1 SD is optimal
 const BIOMETRIC_BAND_DIR = {
+  // Activity
+  distance_km: "gte",
+  moderate_mins: "gte",
+  vigorous_mins: "gte",
+  floors_descended: "gte",
+  total_kcal: "gte",
+  resting_kcal: "band",
+  // Sleep
+  light_hours: "band",
+  light_pct: "band",
+  sleep_avg_hr: "lte",
+  sleep_avg_stress: "lte",
+  sleep_avg_resp: "band",
+  // Food & Drink (macros / food water without fixed goals)
+  carbs_g: "band",
+  fat_g: "band",
+  // Recovery & Vitals
   hrv: "gte",
   hrv_weekly: "gte",
   hrv_high_5m: "gte",
   rhr: "lte",
-  sleep_avg_hr: "lte",
-  sleep_avg_stress: "lte",
+  hr_min: "band",
+  hr_max: "band",
   stress_max: "lte",
+  stress_rest_hrs: "gte",
   stress_low_hrs: "lte",
   stress_med_hrs: "lte",
   stress_high_hrs: "lte",
-  stress_rest_hrs: "gte",
   body_battery_min: "gte",
   body_battery_charged: "gte",
   body_battery_latest: "gte",
-  body_battery_drained: "lte",
-  sleep_avg_resp: "band",
-  light_pct: "band",
-  hr_min: "band",
-  hr_max: "band"
+  body_battery_drained: "lte"
 };
 
 // Cronometer micronutrient, electrolyte, lipid & essential amino acid RDA / AI / Upper Limits
-// Matched by normalized label substring + unit awareness
 const NUTRITION_RDAS = [
   // Minerals & Electrolytes
   { match: "iron", value: 8, dir: "gte" },
@@ -54,6 +68,9 @@ const NUTRITION_RDAS = [
   { match: "manganese", value: 2.3, dir: "gte" },
   { match: "phosphorus", value: 700, dir: "gte" },
   { match: "selenium", value: 55, dir: "gte" },
+  { match: "iodine", value: 150, dir: "gte" },
+  { match: "chromium", value: 35, dir: "gte" },
+  { match: "molybdenum", value: 45, dir: "gte" },
   // Vitamins
   { match: "vitamin a", value: 900, iuValue: 3000, dir: "gte" },
   { match: "vitamin c", value: 90, dir: "gte" },
@@ -66,17 +83,21 @@ const NUTRITION_RDAS = [
   { match: "b5", alt: "pantothenic", value: 5, dir: "gte" },
   { match: "b6", alt: "pyridoxine", value: 1.3, dir: "gte" },
   { match: "b12", alt: "cobalamin", value: 2.4, dir: "gte" },
+  { match: "biotin", value: 30, dir: "gte" },
   { match: "folate", alt: "folic", value: 400, dir: "gte" },
   { match: "choline", value: 550, dir: "gte" },
   // Lipids, Sugars & Limits
   { match: "omega-3", alt: "omega 3", value: 1.6, dir: "gte" },
   { match: "omega-6", alt: "omega 6", value: 17, dir: "gte" },
+  { match: "monounsaturated", value: 20, dir: "gte" },
+  { match: "polyunsaturated", value: 15, dir: "gte" },
   { match: "saturated", value: 22, dir: "lte" },
   { match: "trans", value: 0, dir: "lte" },
   { match: "added sugar", value: 36, dir: "lte" },
   { match: "sugars", alt: "sugar", value: 50, dir: "lte" },
   { match: "cholesterol", value: 300, dir: "lte" },
   { match: "caffeine", value: 400, dir: "lte" },
+  { match: "alcohol", value: 28, dir: "lte" },
   // Essential Amino Acids (g)
   { match: "histidine", value: 1.0, dir: "gte" },
   { match: "isoleucine", value: 1.5, dir: "gte" },
@@ -95,6 +116,11 @@ export function getBuiltinTarget(item) {
   if (!item) return null;
   if (CLINICAL_TARGETS[item.key]) return { ...CLINICAL_TARGETS[item.key] };
 
+  const k = (item.key || "").toLowerCase();
+  if (k.includes("spo2")) {
+    return { value: k.includes("lowest") ? 90 : 95, dir: "gte", source: "Clinical" };
+  }
+
   if (item.category === "food_drink" && item.key.startsWith("nutr_")) {
     const lbl = (item.label || "").toLowerCase();
     const unit = (item.unit || "").toLowerCase();
@@ -111,9 +137,27 @@ export function getBuiltinTarget(item) {
 export function getBiometricBandMode(item) {
   if (!item) return null;
   if (BIOMETRIC_BAND_DIR[item.key]) return BIOMETRIC_BAND_DIR[item.key];
+
   const k = (item.key || "").toLowerCase();
-  if (k.includes("stress") && k.includes("rest")) return "gte";
-  if (k.includes("stress") && (k.includes("high") || k.includes("med"))) return "lte";
+  const lbl = (item.label || "").toLowerCase();
+
+  // Catch auto-discovered Garmin vitals/sleep columns
+  if (k.includes("stress")) {
+    if (k.includes("rest")) return "gte";
+    if (k.includes("high") || k.includes("med") || k.includes("low")) return "lte";
+    return "band";
+  }
+  if (k.includes("respiration") || k.includes("resp")) return "band";
+  if (k.includes("hrv")) return "gte";
+  if (k.includes("bodybattery")) return k.includes("drain") ? "lte" : "gte";
+  if (k.includes("heartrate")) return "band";
+
+  // Catch remaining Cronometer macro / food-water / carotenoid columns against 30D norm
+  if (item.category === "food_drink" && item.key.startsWith("nutr_")) {
+    if (lbl.includes("water") || lbl.includes("carotene") || lbl.includes("lycopene") || lbl.includes("lutein")) return "gte";
+    return "band";
+  }
+
   return null;
 }
 
@@ -185,7 +229,7 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
     return { ...res, source: builtin.source, target: builtin.value, dir: builtin.dir };
   }
 
-  // 5. Personal 30-Day Normal Band for Biometrics
+  // 5. Personal 30-Day Normal Band
   const bandMode = getBiometricBandMode(item);
   if (bandMode && baseStats && baseStats.n >= 3) {
     const sd = Math.max(baseStats.std, Math.abs(baseStats.mean) * 0.04, 0.5);
@@ -203,6 +247,6 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
     return { tier: "red", pct: 0.35, ratio: 0.35, hit: false, source: "30D Norm" };
   }
 
-  // 6. Pure contextual metrics (temperature, rain, wind, pressure, etc.)
+  // 6. Pure contextual metrics (weather: temp, rain, wind, pressure, daylight)
   return { tier: "info", pct: 1, ratio: 1, hit: null, source: "" };
 }

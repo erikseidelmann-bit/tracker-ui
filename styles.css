@@ -581,3 +581,16 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
   background: var(--bg); color: var(--text); border: 1px solid var(--border);
   border-radius: 8px; padding: 6px 8px; font-size: 12px; max-width: 190px;
 }
+/* Keep modal header, search, pill tabs, and footer from shrinking on long lists */
+.modal-card > h3,
+.modal-card > .source-sub,
+.modal-card > input,
+.modal-card > .pill-tabs,
+.modal-card > .modal-actions {
+  flex-shrink: 0;
+}
+.pill-tabs {
+  min-height: 38px;
+  align-items: center;
+  scrollbar-width: thin;
+}
