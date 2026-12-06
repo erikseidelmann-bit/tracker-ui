@@ -34,13 +34,19 @@
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
       background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 8px 10px; margin-bottom: 18px;
     }
-    .date-bar input {
-      flex: 1; min-width: 0; background: transparent; border: none; color: var(--text);
-      font-size: 15px; font-weight: 600; text-align: center;
+    .date-display-wrap {
+      position: relative; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center;
+      padding: 4px 6px; border-radius: 8px; cursor: pointer;
+    }
+    .date-label {
+      font-size: 14px; font-weight: 600; color: var(--text); text-align: center; line-height: 1.25;
+    }
+    .date-display-wrap input[type="date"] {
+      position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0;
     }
     .today-btn {
       background: var(--bg); color: var(--accent); border: 1px solid var(--accent);
-      border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
     }
     .section-header {
       display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 10px;
@@ -184,7 +190,10 @@
 
   <div class="date-bar">
     <button class="icon-btn" id="prevDay">◀</button>
-    <input type="date" id="datePicker" />
+    <div class="date-display-wrap">
+      <span class="date-label" id="dateLabel"></span>
+      <input type="date" id="datePicker" aria-label="Select date" />
+    </div>
     <button class="today-btn" id="todayBtn">Today</button>
     <button class="icon-btn" id="nextDay">▶</button>
   </div>
@@ -284,6 +293,21 @@
       const m = String(d.getMonth() + 1).padStart(2, "0");
       const day = String(d.getDate()).padStart(2, "0");
       return `${y}-${m}-${day}`;
+    }
+
+    function ordinal(n) {
+      const s = ["th", "st", "nd", "rd"];
+      const v = n % 100;
+      return n + (s[(v - 20) % 10] || s[v] || s[0]);
+    }
+
+    function formatDisplayDate(dateStr) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dt = new Date(y, m - 1, d);
+      const weekday = dt.toLocaleDateString("en-US", { weekday: "long" });
+      const month = dt.toLocaleDateString("en-US", { month: "long" });
+      const yearSuffix = y !== new Date().getFullYear() ? `, ${y}` : "";
+      return `${weekday} ${month} ${ordinal(d)}${yearSuffix}`;
     }
 
     function maxAllowedDateStr() { return localDateStr(1); }
@@ -418,6 +442,7 @@
       const picker = document.getElementById("datePicker");
       picker.max = maxD;
       picker.value = currentDate;
+      document.getElementById("dateLabel").textContent = formatDisplayDate(currentDate);
       document.getElementById("nextDay").disabled = currentDate >= maxD;
 
       const addMetricToggle = document.getElementById("toggleAddMetricBtn");
@@ -741,10 +766,17 @@
       render();
     }
 
+    const datePickerEl = document.getElementById("datePicker");
+    datePickerEl.addEventListener("click", () => {
+      if (typeof datePickerEl.showPicker === "function") {
+        try { datePickerEl.showPicker(); } catch (_) {}
+      }
+    });
+    datePickerEl.onchange = (e) => { currentDate = clampDate(e.target.value); render(); };
+
     document.getElementById("prevDay").onclick = () => shiftDate(-1);
     document.getElementById("nextDay").onclick = () => shiftDate(1);
     document.getElementById("todayBtn").onclick = () => { currentDate = localDateStr(0); render(); };
-    document.getElementById("datePicker").onchange = (e) => { currentDate = clampDate(e.target.value); render(); };
 
     document.getElementById("toggleAddMetricBtn").onclick = () => {
       addingMetric = !addingMetric;
