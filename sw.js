@@ -1,4 +1,4 @@
-const CACHE_NAME = "tracker-ui-v8";
+const CACHE_NAME = "tracker-ui-v9";
 const ASSETS = ["./", "./index.html", "./manifest.json"];
 
 self.addEventListener("install", (e) => {

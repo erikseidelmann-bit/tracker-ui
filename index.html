@@ -18,17 +18,23 @@
       background: var(--bg); color: var(--text); max-width: 540px; margin-inline: auto;
     }
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; }
-    .header-actions { display: flex; gap: 6px; align-items: center; }
+    .header-actions { display: flex; gap: 6px; align-items: center; min-width: 0; }
     .status-pill {
-      font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px;
-      background: var(--card); border: 1px solid var(--border); display: flex; align-items: center; gap: 6px;
+      font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 999px;
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
     .dot.pending { background: var(--amber); }
     .dot.offline { background: var(--red); }
+    .loc-group { display: flex; align-items: center; gap: 5px; min-width: 0; }
+    .city-label {
+      font-size: 11px; color: var(--muted); font-weight: 500;
+      max-width: 115px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
     .icon-btn {
       background: var(--card); color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 8px 12px; font-size: 14px; cursor: pointer; white-space: nowrap;
+      border-radius: 10px; padding: 8px 11px; font-size: 14px; cursor: pointer; white-space: nowrap;
     }
     .icon-btn.gps-ok { border-color: rgba(34, 197, 94, 0.55); color: var(--green); }
     .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -94,20 +100,13 @@
     .metric-name { font-size: 15px; font-weight: 500; text-transform: capitalize; }
     .step-hint { font-size: 11px; color: var(--muted); }
     .scale-val { font-size: 13px; font-weight: 700; color: var(--accent); }
-    .scale-grid {
-      display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px;
-    }
+    .scale-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
     .scale-btn {
       height: 36px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 600;
-      cursor: pointer; padding: 0;
+      background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; padding: 0;
     }
-    .scale-btn.active {
-      background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700;
-    }
-    .metric-edit-controls {
-      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    }
+    .scale-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
+    .metric-edit-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .metric-edit-controls select, .metric-edit-controls input {
       background: var(--bg); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 6px 8px; font-size: 13px;
@@ -123,7 +122,7 @@
       background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
     }
 
-    /* Tags & drawer inputs */
+    /* Tags & drawers */
     .tags-grid { display: flex; flex-wrap: wrap; gap: 8px; }
     .tag-chip {
       padding: 9px 14px; border-radius: 999px; font-size: 14px; font-weight: 500;
@@ -155,6 +154,32 @@
       background: rgba(30, 41, 59, 0.55); border: 1px solid var(--accent); border-radius: 12px; padding: 10px;
     }
     .step-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+
+    /* Sync status card */
+    .sources-card {
+      background: rgba(30, 41, 59, 0.55); border: 1px solid var(--border);
+      border-radius: 14px; padding: 12px; margin-bottom: 12px;
+    }
+    .source-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 0; border-bottom: 1px solid rgba(51, 65, 85, 0.65);
+    }
+    .source-row:last-of-type { border-bottom: none; }
+    .source-name { font-size: 13px; font-weight: 600; color: var(--text); }
+    .source-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .source-right { text-align: right; flex-shrink: 0; }
+    .source-time { font-size: 12px; font-weight: 600; color: var(--accent); }
+    .source-date { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .force-sync-btn {
+      width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: var(--bg); color: var(--accent); border: 1px solid var(--accent);
+      font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .force-sync-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .force-msg { font-size: 11px; color: var(--muted); margin-top: 8px; text-align: center; line-height: 1.4; }
+    .force-msg.err { color: var(--red); }
+    .force-msg.ok { color: var(--green); }
+
     .hidden { display: none !important; }
     .sync-bar {
       position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px;
@@ -186,10 +211,15 @@
 </head>
 <body>
   <header>
-    <div class="status-pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Ready</span></div>
+    <button class="status-pill" id="statusPill" title="Jump to data sources & sync status">
+      <span class="dot" id="statusDot"></span><span id="statusText">Ready</span>
+    </button>
     <div class="header-actions">
-      <button class="icon-btn" id="gpsBtn" title="Update today's GPS location for weather">📍</button>
-      <button class="icon-btn" id="settingsBtn">⚙ Settings</button>
+      <div class="loc-group">
+        <span class="city-label hidden" id="cityLabel"></span>
+        <button class="icon-btn" id="gpsBtn" title="Update today's GPS location for weather">📍</button>
+      </div>
+      <button class="icon-btn" id="settingsBtn" title="GitHub sync settings">⚙</button>
     </div>
   </header>
 
@@ -252,6 +282,17 @@
   </div>
 
   <div id="tagsContainer"></div>
+
+  <div class="section-header" id="sourcesSection">
+    <h2>Data Sources</h2>
+    <button class="organize-btn" id="toggleSourcesBtn">▾ Show</button>
+  </div>
+
+  <div class="sources-card hidden" id="sourcesCard">
+    <div id="sourcesList"></div>
+    <button class="force-sync-btn" id="forceSyncAllBtn">↻ Force Sync All Sources (Garmin & Weather)</button>
+    <div class="force-msg hidden" id="forceSyncMsg"></div>
+  </div>
 
   <div class="sync-bar">
     <button class="sync-btn" id="syncBtn">Sync with GitHub</button>
@@ -316,6 +357,28 @@
       return `${weekday} ${month} ${ordinal(d)}${yearSuffix}`;
     }
 
+    function formatRelativeTime(isoStr) {
+      if (!isoStr) return "Never";
+      const dt = new Date(isoStr);
+      if (isNaN(dt.getTime())) return "Unknown";
+      const diffMs = Date.now() - dt.getTime();
+      const mins = Math.floor(diffMs / 60000);
+      if (mins < 1) return "Just now";
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      const days = Math.floor(hrs / 24);
+      if (days < 7) return `${days}d ago`;
+      return dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    }
+
+    function formatShortDate(dateStr) {
+      if (!dateStr) return "—";
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dt = new Date(y, m - 1, d);
+      return dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    }
+
     function maxAllowedDateStr() { return localDateStr(1); }
     function clampDate(dateStr) {
       const maxD = maxAllowedDateStr();
@@ -335,6 +398,8 @@
       metricsByDate: {},
       tagsByDate: {},
       locationsByDate: {},
+      weatherByDate: {},
+      syncStatus: null,
       pendingDates: [],
       pendingLocationDates: [],
       configPending: false
@@ -360,9 +425,7 @@
       if (!state.metricConfig || typeof state.metricConfig !== "object") {
         state.metricConfig = JSON.parse(JSON.stringify(DEFAULT_METRIC_CONFIG));
       }
-      state.knownMetrics.forEach((m) => {
-        state.metricConfig[m] = getMetricConfig(m);
-      });
+      state.knownMetrics.forEach((m) => { state.metricConfig[m] = getMetricConfig(m); });
 
       if (!Array.isArray(state.categories) || state.categories.length === 0) {
         state.categories = [...DEFAULT_CATEGORIES];
@@ -373,12 +436,11 @@
 
       if (!state.tagCategories || typeof state.tagCategories !== "object") state.tagCategories = {};
       state.knownTags.forEach((t) => {
-        if (!state.categories.includes(state.tagCategories[t])) {
-          state.tagCategories[t] = "Uncategorized";
-        }
+        if (!state.categories.includes(state.tagCategories[t])) state.tagCategories[t] = "Uncategorized";
       });
 
       if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
+      if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
       if (!Array.isArray(state.pendingLocationDates)) state.pendingLocationDates = [];
     }
     normalizeConfig();
@@ -391,6 +453,8 @@
     let editingMetrics = false;
     let addingTag = false;
     let editingTags = false;
+    let showingSources = false;
+    let forceSyncBusy = false;
 
     function saveState() { localStorage.setItem("tracker_state", JSON.stringify(state)); }
     function markPending(date) {
@@ -409,8 +473,9 @@
       updateStatus();
     }
 
-    function updateGpsButton() {
+    function updateLocationDisplay() {
       const btn = document.getElementById("gpsBtn");
+      const cityEl = document.getElementById("cityLabel");
       const todayLoc = state.locationsByDate[localDateStr(0)];
       if (todayLoc && todayLoc.source === "pwa_gps") {
         btn.classList.add("gps-ok");
@@ -418,6 +483,33 @@
       } else {
         btn.classList.remove("gps-ok");
         btn.title = "Capture today's GPS location for weather";
+      }
+
+      const wx = state.weatherByDate[currentDate];
+      const loc = state.locationsByDate[currentDate];
+      const city = (wx && wx.city) || (loc && loc.city) || "";
+      if (city) {
+        cityEl.textContent = city;
+        cityEl.title = wx && wx.tempMax !== "" && wx.tempMax !== undefined
+          ? `${city} (${wx.tempMin}°–${wx.tempMax}°C)`
+          : city;
+        cityEl.classList.remove("hidden");
+      } else {
+        cityEl.textContent = "";
+        cityEl.classList.add("hidden");
+      }
+    }
+
+    async function lookupLiveCity(lat, lon) {
+      if (!navigator.onLine) return "";
+      try {
+        const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`;
+        const res = await fetch(url);
+        if (!res.ok) return "";
+        const data = await res.json();
+        return data.city || data.locality || data.principalSubdivision || "";
+      } catch (_) {
+        return "";
       }
     }
 
@@ -428,18 +520,21 @@
       }
       const today = localDateStr(0);
       const existing = state.locationsByDate[today];
-      if (!force && existing && existing.source === "pwa_gps") return;
+      if (!force && existing && existing.source === "pwa_gps" && existing.city) return;
 
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
+        async (pos) => {
           const lat = Math.round(pos.coords.latitude * 100) / 100;
           const lon = Math.round(pos.coords.longitude * 100) / 100;
-          if (!existing || existing.lat !== lat || existing.lon !== lon || existing.source !== "pwa_gps") {
-            state.locationsByDate[today] = { lat, lon, source: "pwa_gps" };
-            markLocationPending(today);
-          }
-          updateGpsButton();
-          if (force) updateStatus(`GPS saved (${lat}, ${lon})`);
+          const coordsChanged = !existing || existing.lat !== lat || existing.lon !== lon || existing.source !== "pwa_gps";
+          const city = (existing && !coordsChanged && existing.city) || await lookupLiveCity(lat, lon);
+
+          state.locationsByDate[today] = { lat, lon, source: "pwa_gps", city };
+          if (coordsChanged) markLocationPending(today);
+          else saveState();
+
+          updateLocationDisplay();
+          if (force) updateStatus(city ? `GPS: ${city}` : `GPS saved (${lat}, ${lon})`);
         },
         (err) => {
           if (force) alert("Could not get GPS location: " + err.message);
@@ -467,6 +562,44 @@
         dot.className = "dot";
         txt.textContent = config.token ? "Synced" : "Not connected";
       }
+    }
+
+    function renderSourcesPanel() {
+      const toggleBtn = document.getElementById("toggleSourcesBtn");
+      const card = document.getElementById("sourcesCard");
+      toggleBtn.textContent = showingSources ? "▴ Hide" : "▾ Show";
+      toggleBtn.classList.toggle("active", showingSources);
+      card.classList.toggle("hidden", !showingSources);
+
+      const listEl = document.getElementById("sourcesList");
+      listEl.innerHTML = "";
+      const statusData = state.syncStatus && state.syncStatus.sources;
+      if (!statusData) {
+        listEl.innerHTML = `<div class="empty-hint">Sync with GitHub to load source status.</div>`;
+        return;
+      }
+
+      const order = ["garmin", "weather", "cronometer", "manual", "master"];
+      order.forEach((key) => {
+        const s = statusData[key];
+        if (!s) return;
+        const primaryTs = s.last_checked || s.last_updated;
+        const row = document.createElement("div");
+        row.className = "source-row";
+        const exactTitle = primaryTs ? new Date(primaryTs).toLocaleString() : "Never";
+        const subText = s.mode + (s.days ? ` · ${s.days}d` : "");
+        row.innerHTML = `
+          <div>
+            <div class="source-name">${s.label}</div>
+            <div class="source-sub">${subText}</div>
+          </div>
+          <div class="source-right" title="${exactTitle}">
+            <div class="source-time">${formatRelativeTime(primaryTs)}</div>
+            <div class="source-date">thru ${formatShortDate(s.latest_date)}</div>
+          </div>
+        `;
+        listEl.appendChild(row);
+      });
     }
 
     function renderCategorySelects() {
@@ -502,7 +635,7 @@
       picker.value = currentDate;
       document.getElementById("dateLabel").textContent = formatDisplayDate(currentDate);
       document.getElementById("nextDay").disabled = currentDate >= maxD;
-      updateGpsButton();
+      updateLocationDisplay();
 
       const addMetricToggle = document.getElementById("toggleAddMetricBtn");
       addMetricToggle.textContent = addingMetric ? "✕ Close" : "+ Add";
@@ -574,12 +707,8 @@
           typeSel.innerHTML = `<option value="number">Numeric</option><option value="scale">Scale (1–10)</option>`;
           typeSel.value = mCfg.type;
           typeSel.onchange = () => {
-            if (typeSel.value === "scale") {
-              state.metricConfig[metric] = { type: "scale", min: 1, max: 10 };
-            } else {
-              const prevStep = mCfg.step || 1;
-              state.metricConfig[metric] = { type: "number", step: prevStep };
-            }
+            if (typeSel.value === "scale") state.metricConfig[metric] = { type: "scale", min: 1, max: 10 };
+            else state.metricConfig[metric] = { type: "number", step: mCfg.step || 1 };
             markConfigPending();
             render();
           };
@@ -809,6 +938,7 @@
         tContainer.appendChild(sec);
       });
 
+      renderSourcesPanel();
       updateStatus();
     }
 
@@ -830,6 +960,15 @@
     });
     datePickerEl.onchange = (e) => { currentDate = clampDate(e.target.value); render(); };
 
+    document.getElementById("statusPill").onclick = () => {
+      showingSources = true;
+      renderSourcesPanel();
+      document.getElementById("sourcesSection").scrollIntoView({ behavior: "smooth" });
+    };
+    document.getElementById("toggleSourcesBtn").onclick = () => {
+      showingSources = !showingSources;
+      renderSourcesPanel();
+    };
     document.getElementById("gpsBtn").onclick = () => captureTodayLocation(true);
     document.getElementById("prevDay").onclick = () => shiftDate(-1);
     document.getElementById("nextDay").onclick = () => shiftDate(1);
@@ -942,6 +1081,41 @@
       if (!res.ok) throw new Error(`GitHub PUT ${path}: ${res.status}`);
     }
 
+    async function refreshWeatherAndStatus() {
+      const [wxFile, statusFile] = await Promise.all([ghGet("weather_daily.csv"), ghGet("sync_status.json")]);
+      if (wxFile.content.trim()) {
+        const lines = wxFile.content.trim().split(/\r?\n/);
+        const headers = parseCSVLine(lines[0]);
+        const idxDate = headers.indexOf("date");
+        const idxCity = headers.indexOf("city");
+        const idxSrc = headers.indexOf("location_source");
+        const idxMax = headers.indexOf("temp_max_c");
+        const idxMin = headers.indexOf("temp_min_c");
+        const parsedWx = {};
+        if (idxDate >= 0) {
+          lines.slice(1).forEach((line) => {
+            if (!line.trim()) return;
+            const cols = parseCSVLine(line);
+            const d = (cols[idxDate] || "").trim().slice(0, 10);
+            if (!d) return;
+            parsedWx[d] = {
+              city: idxCity >= 0 ? (cols[idxCity] || "").trim() : "",
+              source: idxSrc >= 0 ? (cols[idxSrc] || "").trim() : "",
+              tempMax: idxMax >= 0 ? (cols[idxMax] || "").trim() : "",
+              tempMin: idxMin >= 0 ? (cols[idxMin] || "").trim() : ""
+            };
+          });
+          state.weatherByDate = parsedWx;
+        }
+      }
+      if (statusFile.content.trim()) {
+        try { state.syncStatus = JSON.parse(statusFile.content); } catch (_) {}
+      }
+      saveState();
+      updateLocationDisplay();
+      renderSourcesPanel();
+    }
+
     async function syncWithGitHub() {
       if (!config.token) { openSettings(); return; }
       if (!navigator.onLine) { updateStatus("Offline — saved locally"); return; }
@@ -1014,7 +1188,13 @@
             if (!line.trim()) return;
             const [d, lat, lon, source = "manual"] = parseCSVLine(line);
             if (!d || isNaN(Number(lat)) || isNaN(Number(lon))) return;
-            mergedLocs[d] = { lat: Number(lat), lon: Number(lon), source: source.trim() || "manual" };
+            const prevLocal = state.locationsByDate[d];
+            mergedLocs[d] = {
+              lat: Number(lat),
+              lon: Number(lon),
+              source: source.trim() || "manual",
+              city: (prevLocal && prevLocal.lat === Number(lat) && prevLocal.lon === Number(lon) && prevLocal.city) || ""
+            };
           });
         }
         const pendingLocSet = new Set(state.pendingLocationDates);
@@ -1067,6 +1247,9 @@
           } catch (_) {}
         }
 
+        // 5. Pull weather_daily.csv (cities) & sync_status.json
+        await refreshWeatherAndStatus();
+
         normalizeConfig();
         state.pendingDates = [];
         saveState();
@@ -1078,6 +1261,74 @@
         btn.disabled = false;
       }
     }
+
+    function setForceMsg(text, cls = "") {
+      const el = document.getElementById("forceSyncMsg");
+      if (!text) { el.classList.add("hidden"); return; }
+      el.textContent = text;
+      el.className = "force-msg" + (cls ? ` ${cls}` : "");
+    }
+
+    async function forceSyncAllSources() {
+      if (!config.token) { openSettings(); return; }
+      if (!navigator.onLine) { setForceMsg("Offline — reconnect to trigger cloud sync.", "err"); return; }
+      if (forceSyncBusy) return;
+
+      forceSyncBusy = true;
+      const btn = document.getElementById("forceSyncAllBtn");
+      btn.disabled = true;
+      setForceMsg("Pushing local changes & triggering Garmin + Weather sync…");
+
+      try {
+        if (state.pendingDates.length || state.pendingLocationDates.length || state.configPending) {
+          await syncWithGitHub();
+        }
+        const prevGeneratedAt = state.syncStatus ? state.syncStatus.generated_at : null;
+
+        const url = `https://api.github.com/repos/${config.owner}/${config.repo}/actions/workflows/daily_sync.yml/dispatches`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${config.token}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ ref: "main" })
+        });
+
+        if (res.status === 403) {
+          setForceMsg("Permission needed: enable Actions (Read & write) on your GitHub token for personal_tracker.", "err");
+          return;
+        }
+        if (!res.ok) throw new Error(`Workflow dispatch failed (${res.status})`);
+
+        setForceMsg("Garmin & Weather workflow started — waiting for GitHub Actions (~45s)…");
+
+        let updated = false;
+        for (let attempt = 0; attempt < 15; attempt++) {
+          await new Promise((r) => setTimeout(r, 8000));
+          await refreshWeatherAndStatus();
+          const newGeneratedAt = state.syncStatus ? state.syncStatus.generated_at : null;
+          if (newGeneratedAt && newGeneratedAt !== prevGeneratedAt) {
+            updated = true;
+            break;
+          }
+        }
+
+        if (updated) {
+          setForceMsg("All automated sources synced and master_daily.csv updated.", "ok");
+        } else {
+          setForceMsg("Sync workflow is still running on GitHub Actions — tap Sync in a moment to refresh.");
+        }
+      } catch (err) {
+        setForceMsg("Force sync failed: " + err.message, "err");
+      } finally {
+        forceSyncBusy = false;
+        btn.disabled = false;
+      }
+    }
+
+    document.getElementById("forceSyncAllBtn").onclick = forceSyncAllSources;
 
     // --- Settings Modal ---
     const modal = document.getElementById("settingsModal");
