@@ -43,12 +43,13 @@
       border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
     .section-header {
-      display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 10px;
     }
+    .section-actions { display: flex; gap: 6px; align-items: center; }
     h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0; }
     .organize-btn {
       background: var(--card); color: var(--accent); border: 1px solid var(--border);
-      border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
     .organize-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
     .cat-section {
@@ -114,7 +115,7 @@
       background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
     }
 
-    /* Tags & inputs */
+    /* Tags & drawer inputs */
     .tags-grid { display: flex; flex-wrap: wrap; gap: 8px; }
     .tag-chip {
       padding: 9px 14px; border-radius: 999px; font-size: 14px; font-weight: 500;
@@ -130,7 +131,7 @@
       background: var(--card); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 5px 8px; font-size: 13px; max-width: 160px;
     }
-    .add-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .add-row { display: flex; gap: 8px; flex-wrap: wrap; }
     .add-row input, .add-row select {
       background: var(--card); border: 1px solid var(--border); color: var(--text);
       border-radius: 10px; padding: 10px 12px; font-size: 14px;
@@ -141,11 +142,10 @@
       background: var(--card); border: 1px solid var(--accent); color: var(--accent);
       border-radius: 10px; padding: 10px 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
-    .add-metric-box {
-      display: flex; flex-direction: column; gap: 8px; margin-top: 10px;
-      background: rgba(30, 41, 59, 0.45); border: 1px solid var(--border); border-radius: 12px; padding: 10px;
+    .drawer-box {
+      display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
+      background: rgba(30, 41, 59, 0.55); border: 1px solid var(--accent); border-radius: 12px; padding: 10px;
     }
-    .add-metric-box .add-row { margin-top: 0; }
     .step-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
     .hidden { display: none !important; }
     .sync-bar {
@@ -191,11 +191,13 @@
 
   <div class="section-header">
     <h2>Metrics</h2>
-    <button class="organize-btn" id="toggleEditMetricsBtn">✎ Edit</button>
+    <div class="section-actions">
+      <button class="organize-btn" id="toggleAddMetricBtn">+ Add</button>
+      <button class="organize-btn" id="toggleEditMetricsBtn">✎ Edit</button>
+    </div>
   </div>
-  <div id="metricsList"></div>
 
-  <div class="add-metric-box">
+  <div class="drawer-box hidden" id="addMetricBox">
     <div class="add-row">
       <input type="text" id="newMetricInput" placeholder="New metric (e.g. reading_mins)" />
     </div>
@@ -208,27 +210,34 @@
         ±
         <input type="number" id="newMetricStep" class="step-input" step="any" min="0.01" value="1" />
       </label>
-      <button id="addMetricBtn">+ Add</button>
+      <button id="addMetricBtn">Save</button>
     </div>
   </div>
 
+  <div id="metricsList"></div>
+
   <div class="section-header">
     <h2>Tags</h2>
-    <button class="organize-btn" id="toggleEditTagsBtn">✎ Organize</button>
+    <div class="section-actions">
+      <button class="organize-btn" id="toggleAddTagBtn">+ Add</button>
+      <button class="organize-btn" id="toggleEditTagsBtn">✎ Organize</button>
+    </div>
   </div>
 
-  <div class="add-row hidden" id="addCategoryBar" style="margin-top:0;margin-bottom:10px;">
+  <div class="drawer-box hidden" id="addTagBox">
+    <div class="add-row">
+      <input type="text" id="newTagInput" placeholder="New tag (e.g. sauna)" />
+      <select id="newTagCategory"></select>
+      <button id="addTagBtn">Save</button>
+    </div>
+  </div>
+
+  <div class="add-row hidden" id="addCategoryBar" style="margin-bottom:10px;">
     <input type="text" id="newCatInput" placeholder="New category (e.g. Body, Mind, Social)" />
     <button id="addCatBtn">+ Category</button>
   </div>
 
   <div id="tagsContainer"></div>
-
-  <div class="add-row">
-    <input type="text" id="newTagInput" placeholder="New tag (e.g. sauna)" />
-    <select id="newTagCategory"></select>
-    <button id="addTagBtn">+ Add</button>
-  </div>
 
   <div class="sync-bar">
     <button class="sync-btn" id="syncBtn">Sync with GitHub</button>
@@ -343,7 +352,9 @@
       owner: "erikseidelmann-bit", repo: "personal_tracker", token: ""
     };
     let currentDate = clampDate(localDateStr(0));
+    let addingMetric = false;
     let editingMetrics = false;
+    let addingTag = false;
     let editingTags = false;
 
     function saveState() { localStorage.setItem("tracker_state", JSON.stringify(state)); }
@@ -409,9 +420,19 @@
       picker.value = currentDate;
       document.getElementById("nextDay").disabled = currentDate >= maxD;
 
+      const addMetricToggle = document.getElementById("toggleAddMetricBtn");
+      addMetricToggle.textContent = addingMetric ? "✕ Close" : "+ Add";
+      addMetricToggle.classList.toggle("active", addingMetric);
+      document.getElementById("addMetricBox").classList.toggle("hidden", !addingMetric);
+
       const editMetricsBtn = document.getElementById("toggleEditMetricsBtn");
       editMetricsBtn.textContent = editingMetrics ? "✓ Done" : "✎ Edit";
       editMetricsBtn.classList.toggle("active", editingMetrics);
+
+      const addTagToggle = document.getElementById("toggleAddTagBtn");
+      addTagToggle.textContent = addingTag ? "✕ Close" : "+ Add";
+      addTagToggle.classList.toggle("active", addingTag);
+      document.getElementById("addTagBox").classList.toggle("hidden", !addingTag);
 
       const orgBtn = document.getElementById("toggleEditTagsBtn");
       orgBtn.textContent = editingTags ? "✓ Done" : "✎ Organize";
@@ -724,7 +745,19 @@
     document.getElementById("nextDay").onclick = () => shiftDate(1);
     document.getElementById("todayBtn").onclick = () => { currentDate = localDateStr(0); render(); };
     document.getElementById("datePicker").onchange = (e) => { currentDate = clampDate(e.target.value); render(); };
+
+    document.getElementById("toggleAddMetricBtn").onclick = () => {
+      addingMetric = !addingMetric;
+      render();
+      if (addingMetric) document.getElementById("newMetricInput").focus();
+    };
     document.getElementById("toggleEditMetricsBtn").onclick = () => { editingMetrics = !editingMetrics; render(); };
+
+    document.getElementById("toggleAddTagBtn").onclick = () => {
+      addingTag = !addingTag;
+      render();
+      if (addingTag) document.getElementById("newTagInput").focus();
+    };
     document.getElementById("toggleEditTagsBtn").onclick = () => { editingTags = !editingTags; render(); };
 
     const newMetricTypeSel = document.getElementById("newMetricType");
@@ -733,7 +766,7 @@
       newMetricStepWrap.classList.toggle("hidden", newMetricTypeSel.value === "scale");
     };
 
-    document.getElementById("addMetricBtn").onclick = () => {
+    function handleAddMetric() {
       const name = document.getElementById("newMetricInput").value.trim().toLowerCase().replace(/\s+/g, "_");
       if (!name) return;
       const type = newMetricTypeSel.value;
@@ -751,9 +784,9 @@
       render();
       document.getElementById("newMetricInput").value = "";
       document.getElementById("newMetricStep").value = "1";
-    };
+    }
 
-    document.getElementById("addCatBtn").onclick = () => {
+    function handleAddCategory() {
       const raw = document.getElementById("newCatInput").value.trim();
       if (!raw) return;
       const formatted = raw.charAt(0).toUpperCase() + raw.slice(1);
@@ -763,9 +796,9 @@
         render();
       }
       document.getElementById("newCatInput").value = "";
-    };
+    }
 
-    document.getElementById("addTagBtn").onclick = () => {
+    function handleAddTag() {
       const name = document.getElementById("newTagInput").value.trim().toLowerCase().replace(/\s+/g, "_");
       const cat = document.getElementById("newTagCategory").value || "Uncategorized";
       if (!name) return;
@@ -777,7 +810,15 @@
       markConfigPending();
       render();
       document.getElementById("newTagInput").value = "";
-    };
+    }
+
+    document.getElementById("addMetricBtn").onclick = handleAddMetric;
+    document.getElementById("addCatBtn").onclick = handleAddCategory;
+    document.getElementById("addTagBtn").onclick = handleAddTag;
+
+    document.getElementById("newMetricInput").addEventListener("keydown", (e) => { if (e.key === "Enter") handleAddMetric(); });
+    document.getElementById("newCatInput").addEventListener("keydown", (e) => { if (e.key === "Enter") handleAddCategory(); });
+    document.getElementById("newTagInput").addEventListener("keydown", (e) => { if (e.key === "Enter") handleAddTag(); });
 
     // --- CSV & GitHub API Helpers ---
     function parseCSVLine(line) {
