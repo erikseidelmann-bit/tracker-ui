@@ -1,4 +1,5 @@
 import { ghGet, ghPut, ghDispatchWorkflow, parseCSVLine, lookupLiveCity } from "./api.js";
+import { AUTO_PROTECT_TAGS, evaluateMetricHealth, getBuiltinTarget } from "./targets.js";
 
 export const DEFAULT_METRICS = ["mood", "energy_level", "water", "coffees", "alcoholic_drinks"];
 export const DEFAULT_METRIC_CONFIG = {
@@ -22,6 +23,7 @@ export const OVERVIEW_CATEGORIES = [
   { key: "mind_env", title: "Mood & Environment", icon: "☀️" },
   { key: "habits", title: "Habits & Tags", icon: "🏷️" }
 ];
+export const DEFAULT_HERO_METRICS = ["steps", "sleep_hours", "intensity_mins", "water_l"];
 export const LOC_PRIORITY = { manual: 4, pwa_gps: 3, garmin_gps: 2 };
 const LINE_HINTS = ["weight", "mass", "fat", "bmi", "rhr", "hrv", "heart_rate", "spo2", "temp", "pressure", "resp"];
 
@@ -85,6 +87,9 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   tagCategories: {},
   goals: {},
   mainMetrics: {},
+  heroMetrics: [...DEFAULT_HERO_METRICS],
+  categoryOrder: OVERVIEW_CATEGORIES.map((c) => c.key),
+  protectedDates: [],
   metricsByDate: {},
   tagsByDate: {},
   locationsByDate: {},
@@ -166,6 +171,15 @@ export function normalizeConfig() {
 
   if (!state.goals || typeof state.goals !== "object") state.goals = {};
   if (!state.mainMetrics || typeof state.mainMetrics !== "object") state.mainMetrics = {};
+  if (!Array.isArray(state.heroMetrics) || state.heroMetrics.length !== 4) {
+    state.heroMetrics = [...DEFAULT_HERO_METRICS];
+  }
+  const allCatKeys = OVERVIEW_CATEGORIES.map((c) => c.key);
+  if (!Array.isArray(state.categoryOrder)) state.categoryOrder = [...allCatKeys];
+  state.categoryOrder = state.categoryOrder.filter((k, i, arr) => allCatKeys.includes(k) && arr.indexOf(k) === i);
+  allCatKeys.forEach((k) => { if (!state.categoryOrder.includes(k)) state.categoryOrder.push(k); });
+
+  if (!Array.isArray(state.protectedDates)) state.protectedDates = [];
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
   if (!Array.isArray(state.pendingDates)) state.pendingDates = [];
@@ -202,6 +216,52 @@ export function shiftCurrentDate(days) {
 export function setCurrentDate(dateStr) {
   appView.currentDate = clampDate(dateStr);
   notify();
+}
+
+export function getHeroMetrics() {
+  return Array.isArray(state.heroMetrics) && state.heroMetrics.length === 4
+    ? state.heroMetrics
+    : [...DEFAULT_HERO_METRICS];
+}
+
+export function getOrderedCategories() {
+  const map = {};
+  OVERVIEW_CATEGORIES.forEach((c) => { map[c.key] = c; });
+  return (state.categoryOrder || OVERVIEW_CATEGORIES.map((c) => c.key))
+    .map((k) => map[k])
+    .filter(Boolean);
+}
+
+/* --- Rest / Travel / Sick Streak Protection (#37) --- */
+export function isDateProtected(dateStr) {
+  if (Array.isArray(state.protectedDates) && state.protectedDates.includes(dateStr)) {
+    return { protected: true, manual: true, reason: "Rest/Travel" };
+  }
+  const localTags = state.tagsByDate[dateStr] || [];
+  for (const t of AUTO_PROTECT_TAGS) {
+    if (localTags.includes(t)) {
+      return { protected: true, manual: false, reason: t.replace(/_/g, " ") };
+    }
+  }
+  const days = (state.dashboardData && Array.isArray(state.dashboardData.days)) ? state.dashboardData.days : [];
+  const raw = days.find((d) => d.date === dateStr);
+  if (raw && raw.v) {
+    for (const t of AUTO_PROTECT_TAGS) {
+      if (raw.v[`tag_${t}`] === 1) {
+        return { protected: true, manual: false, reason: t.replace(/_/g, " ") };
+      }
+    }
+  }
+  return { protected: false, manual: false, reason: "" };
+}
+
+export function toggleProtectedDate(dateStr) {
+  if (!Array.isArray(state.protectedDates)) state.protectedDates = [];
+  const idx = state.protectedDates.indexOf(dateStr);
+  if (idx >= 0) state.protectedDates.splice(idx, 1);
+  else state.protectedDates.push(dateStr);
+  state.protectedDates.sort();
+  markConfigPending();
 }
 
 /* --- Dynamic Catalog, Baselines, Goals & Streaks --- */
@@ -329,8 +389,12 @@ export function getBaselineStats(key, endDateStr, windowDays = 30) {
   return { mean, std, low: mean - std, high: mean + std, n: vals.length };
 }
 
+export function getAllTimeRecord(key) {
+  return (state.dashboardData && state.dashboardData.all_time && state.dashboardData.all_time[key]) || null;
+}
+
 export function getEffectiveGoalObj(item, dayObj) {
-  if (!item) return { value: null, dir: "gte", isCustom: false };
+  if (!item) return { value: null, dir: "gte", isCustom: false, source: "" };
   const rawCustom = state.goals ? state.goals[item.key] : undefined;
   let customVal = null;
   let customDir = null;
@@ -346,65 +410,21 @@ export function getEffectiveGoalObj(item, dayObj) {
 
   const dir = customDir || item.default_dir || "gte";
   if (customVal !== null && (dir === "lte" ? customVal >= 0 : customVal > 0)) {
-    return { value: customVal, dir, isCustom: true };
+    return { value: customVal, dir, isCustom: true, source: "Goal" };
   }
   if (item.dyn_key && dayObj && dayObj.meta && dayObj.meta[item.dyn_key] > 0) {
-    return { value: Number(dayObj.meta[item.dyn_key]), dir, isCustom: false };
+    return { value: Number(dayObj.meta[item.dyn_key]), dir, isCustom: false, source: "Garmin" };
   }
   if (item.default_goal !== undefined && item.default_goal !== null) {
-    return { value: Number(item.default_goal), dir, isCustom: false };
+    return { value: Number(item.default_goal), dir, isCustom: false, source: "Goal" };
   }
-  return { value: null, dir, isCustom: false };
+  return { value: null, dir, isCustom: false, source: "" };
 }
 
-export function evaluateGoal(val, goalVal, dir = "gte", metricKey = "", isScale = false) {
-  if (val === null || val === undefined || val === "" || isNaN(Number(val))) {
-    return { tier: "none", pct: 0, ratio: 0, hit: null };
-  }
-  const v = Number(val);
-
-  // Built-in subjective 1–10 scale coloring (Gold only on 9–10, Green 7–8, Orange 5–6, Red 1–4)
-  if ((goalVal === null || goalVal === undefined || isNaN(Number(goalVal))) && isScale) {
-    const pct = Math.max(0.08, Math.min(1, v / 10));
-    if (v >= 9) return { tier: "gold", pct, ratio: v / 10, hit: true };
-    if (v >= 7) return { tier: "green", pct, ratio: v / 10, hit: true };
-    if (v >= 5) return { tier: "yellow", pct, ratio: v / 10, hit: false };
-    return { tier: "red", pct, ratio: v / 10, hit: false };
-  }
-
-  if (goalVal === null || goalVal === undefined || isNaN(Number(goalVal))) {
-    return { tier: "info", pct: 1, ratio: 1, hit: null };
-  }
-
-  const g = Number(goalVal);
-
-  if (dir === "lte") {
-    if (g <= 0) {
-      return v <= 0
-        ? { tier: "gold", pct: 1, ratio: 0, hit: true }
-        : { tier: "red", pct: 0.35, ratio: 2, hit: false };
-    }
-    const ratio = v / g;
-    const isCrushed = metricKey === "stress_avg" ? ratio <= 0.7 : (v === 0 || ratio <= 0.5);
-    if (isCrushed) return { tier: "gold", pct: 1, ratio, hit: true };
-    if (v <= g) return { tier: "green", pct: 1, ratio, hit: true };
-    if (v <= g * 1.5) return { tier: "yellow", pct: 0.72, ratio, hit: false };
-    return { tier: "red", pct: 0.35, ratio, hit: false };
-  }
-
-  if (g <= 0) return { tier: "green", pct: 1, ratio: 1, hit: true };
-  const ratio = v / g;
-  const pct = Math.max(0, Math.min(1, ratio));
-  if (isScale) {
-    if (v >= 9) return { tier: "gold", pct: Math.min(1, v / 10), ratio, hit: true };
-    if (v >= g) return { tier: "green", pct: Math.min(1, v / 10), ratio, hit: true };
-    if (v >= g * 0.7) return { tier: "yellow", pct: Math.min(1, v / 10), ratio, hit: false };
-    return { tier: "red", pct: Math.max(0.08, v / 10), ratio, hit: false };
-  }
-  if (ratio >= 1.25) return { tier: "gold", pct: 1, ratio, hit: true };
-  if (ratio >= 1.0) return { tier: "green", pct: 1, ratio, hit: true };
-  if (ratio >= 0.6) return { tier: "yellow", pct, ratio, hit: false };
-  return { tier: "red", pct, ratio, hit: false };
+export function evaluateItemForDay(item, dayObj, baseStats = null) {
+  const val = dayObj.v[item.key];
+  const gObj = getEffectiveGoalObj(item, dayObj);
+  return evaluateMetricHealth(item, val, gObj, baseStats);
 }
 
 export function computeStreakForMetric(item, rangeEndDate = null, rangeDays = null) {
@@ -415,29 +435,36 @@ export function computeStreakForMetric(item, rangeEndDate = null, rangeDays = nu
   Object.keys(state.tagsByDate).forEach((d) => dateSet.add(d));
   const dates = Array.from(dateSet).sort();
 
+  const hasBuiltin = Boolean(getBuiltinTarget(item));
   const evals = [];
-  let allTimeBest = 0, running = 0, prevMs = null;
+  let localBest = 0, running = 0, prevMs = null;
 
   dates.forEach((dStr) => {
     const day = getMergedDay(dStr);
-    const val = day.v[item.key];
     const gObj = getEffectiveGoalObj(item, day);
-    const res = evaluateGoal(val, gObj.value, gObj.dir, item.key, item.is_scale);
-    if (res.hit === null) return;
+    const val = day.v[item.key];
+    const res = evaluateMetricHealth(item, val, gObj, null);
+    const prot = isDateProtected(dStr).protected;
+
+    if (res.hit === null && !prot && !hasBuiltin) return;
 
     const ms = Date.parse(dStr + "T00:00:00Z");
-    evals.push({ dStr, ms, hit: res.hit });
-    if (res.hit) {
+    evals.push({ dStr, ms, hit: res.hit, prot });
+
+    if (res.hit === true) {
       running = prevMs !== null && Math.round((ms - prevMs) / 86400000) === 1 ? running + 1 : 1;
-      if (running > allTimeBest) allTimeBest = running;
+      if (running > localBest) localBest = running;
       prevMs = ms;
-    } else {
+    } else if (prot) {
+      // Protected day bridges the streak without breaking or incrementing
+      if (prevMs !== null && Math.round((ms - prevMs) / 86400000) === 1) prevMs = ms;
+    } else if (res.hit === false) {
       running = 0;
       prevMs = null;
     }
   });
 
-  // Record streak within the currently selected timeframe
+  // Record streak within selected timeframe
   let periodBest = 0;
   if (rangeEndDate && rangeDays && rangeDays > 1) {
     const endMs = Date.parse(rangeEndDate + "T00:00:00Z");
@@ -445,30 +472,36 @@ export function computeStreakForMetric(item, rangeEndDate = null, rangeDays = nu
     let pRun = 0, pPrev = null;
     evals.forEach((ev) => {
       if (ev.ms < startMs || ev.ms > endMs) return;
-      if (ev.hit) {
+      if (ev.hit === true) {
         pRun = pPrev !== null && Math.round((ev.ms - pPrev) / 86400000) === 1 ? pRun + 1 : 1;
         if (pRun > periodBest) periodBest = pRun;
         pPrev = ev.ms;
-      } else {
+      } else if (ev.prot) {
+        if (pPrev !== null && Math.round((ev.ms - pPrev) / 86400000) === 1) pPrev = ev.ms;
+      } else if (ev.hit === false) {
         pRun = 0;
         pPrev = null;
       }
     });
   }
 
-  // Current active streak (with today-in-progress grace rule)
+  // Current active streak (today grace period + protected day bridging)
   const todayStr = localDateStr(0);
   let idx = evals.length - 1;
-  if (idx >= 0 && evals[idx].dStr === todayStr && !evals[idx].hit) idx--;
+  while (idx >= 0 && evals[idx].dStr > todayStr) idx--;
+  if (idx >= 0 && evals[idx].dStr === todayStr && evals[idx].hit !== true) idx--;
 
   let current = 0;
   if (idx >= 0) {
     const todayMs = Date.parse(todayStr + "T00:00:00Z");
-    if (Math.round((todayMs - evals[idx].ms) / 86400000) <= 1 && evals[idx].hit) {
+    if (Math.round((todayMs - evals[idx].ms) / 86400000) <= 1) {
       let expectedMs = evals[idx].ms;
       for (let i = idx; i >= 0; i--) {
-        if (evals[i].ms === expectedMs && evals[i].hit) {
+        if (evals[i].ms !== expectedMs) break;
+        if (evals[i].hit === true) {
           current++;
+          expectedMs -= 86400000;
+        } else if (evals[i].prot) {
           expectedMs -= 86400000;
         } else {
           break;
@@ -476,6 +509,12 @@ export function computeStreakForMetric(item, rangeEndDate = null, rangeDays = nu
       }
     }
   }
+
+  // Merge true all-time cloud record (#41) with local window record
+  const cloudRec = getAllTimeRecord(item.key);
+  const cloudBest = (cloudRec && typeof cloudRec.best_streak === "number") ? cloudRec.best_streak : 0;
+  const allTimeBest = Math.max(localBest, cloudBest);
+
   return { current, periodBest, allTimeBest };
 }
 
@@ -655,7 +694,10 @@ export async function syncWithGitHub(onNeedSettings) {
         knownMetrics: state.knownMetrics,
         metricConfig: state.metricConfig,
         goals: state.goals,
-        mainMetrics: state.mainMetrics
+        mainMetrics: state.mainMetrics,
+        heroMetrics: state.heroMetrics,
+        categoryOrder: state.categoryOrder,
+        protectedDates: state.protectedDates
       }, null, 2) + "\n";
       await ghPut(config, "ui_config.json", payload, remoteUi.sha, "Update ui_config.json from tracker UI");
       state.configPending = false;
@@ -673,6 +715,9 @@ export async function syncWithGitHub(onNeedSettings) {
         }
         if (parsed.goals && typeof parsed.goals === "object") state.goals = parsed.goals;
         if (parsed.mainMetrics && typeof parsed.mainMetrics === "object") state.mainMetrics = parsed.mainMetrics;
+        if (Array.isArray(parsed.heroMetrics) && parsed.heroMetrics.length === 4) state.heroMetrics = parsed.heroMetrics;
+        if (Array.isArray(parsed.categoryOrder) && parsed.categoryOrder.length) state.categoryOrder = parsed.categoryOrder;
+        if (Array.isArray(parsed.protectedDates)) state.protectedDates = parsed.protectedDates;
       } catch (_) {}
     }
 

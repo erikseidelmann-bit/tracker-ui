@@ -559,3 +559,25 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 }
 .modal-actions { display: flex; gap: 8px; margin-top: 14px; flex-shrink: 0; }
 .modal-actions button { flex: 1; padding: 10px; border-radius: 10px; border: none; font-weight: 600; cursor: pointer; }
+/* Wave 1: Goal Score, Streak Protection, Exclude Today, Tap-to-Jump & Layout Controls */
+.ov-toolbar-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ov-score-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 700; color: var(--text);
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 999px; padding: 5px 10px; white-space: nowrap;
+}
+.excl-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--card-soft); border: 1px solid var(--border); border-radius: 10px;
+  padding: 7px 10px; margin-bottom: 12px;
+}
+.mini-btn.active-chip {
+  background: rgba(56, 189, 248, 0.18); color: var(--accent); border-color: var(--accent);
+}
+.clickable { cursor: pointer; }
+.bar-fill.is-dimmed { opacity: 0.45; }
+.layout-select {
+  background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 8px; font-size: 12px; max-width: 190px;
+}

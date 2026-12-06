@@ -1,10 +1,11 @@
-const CACHE_NAME = "tracker-ui-v13";
+const CACHE_NAME = "tracker-ui-v14";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./manifest.json",
   "./js/api.js",
+  "./js/targets.js",
   "./js/state.js",
   "./js/log.js",
   "./js/overview.js",
