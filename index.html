@@ -14,10 +14,11 @@
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
-      margin: 0; padding: 16px 16px 90px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0; padding: 16px 16px 96px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg); color: var(--text); max-width: 540px; margin-inline: auto;
     }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; }
+    .header-actions { display: flex; gap: 8px; }
     .status-pill {
       font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px;
       background: var(--card); border: 1px solid var(--border); display: flex; align-items: center; gap: 6px;
@@ -27,28 +28,42 @@
     .dot.offline { background: var(--red); }
     .icon-btn {
       background: var(--card); color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 8px 12px; font-size: 14px; cursor: pointer;
+      border-radius: 10px; padding: 8px 12px; font-size: 14px; cursor: pointer; white-space: nowrap;
     }
+    .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .date-bar {
-      display: flex; align-items: center; justify-content: space-between;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
       background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 8px 10px; margin-bottom: 18px;
     }
     .date-bar input {
-      background: transparent; border: none; color: var(--text); font-size: 16px; font-weight: 600; text-align: center;
+      flex: 1; min-width: 0; background: transparent; border: none; color: var(--text);
+      font-size: 15px; font-weight: 600; text-align: center;
+    }
+    .today-btn {
+      background: var(--bg); color: var(--accent); border: 1px solid var(--accent);
+      border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
     h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 18px 0 10px; }
+    .cat-section {
+      background: rgba(30, 41, 59, 0.55); border: 1px solid var(--border);
+      border-radius: 14px; padding: 12px; margin-bottom: 10px;
+    }
+    .cat-title {
+      font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--accent); margin: 0 0 8px;
+    }
     .metric-row {
       display: flex; align-items: center; justify-content: space-between;
       background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
     }
-    .metric-name { font-size: 15px; font-weight: 500; }
+    .metric-name { font-size: 15px; font-weight: 500; text-transform: capitalize; }
     .stepper { display: flex; align-items: center; gap: 8px; }
     .stepper button {
       width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border);
       background: var(--bg); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer;
     }
     .stepper input {
-      width: 56px; height: 36px; text-align: center; font-size: 16px; font-weight: 600;
+      width: 64px; height: 36px; text-align: center; font-size: 16px; font-weight: 600;
       background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
     }
     .tags-grid { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -58,13 +73,14 @@
     }
     .tag-chip.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 600; }
     .add-row { display: flex; gap: 8px; margin-top: 10px; }
-    .add-row input {
-      flex: 1; background: var(--card); border: 1px solid var(--border); color: var(--text);
+    .add-row input, .add-row select {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
       border-radius: 10px; padding: 10px 12px; font-size: 14px;
     }
+    .add-row input { flex: 1; min-width: 0; }
     .add-row button {
       background: var(--card); border: 1px solid var(--accent); color: var(--accent);
-      border-radius: 10px; padding: 10px 14px; font-weight: 600; cursor: pointer;
+      border-radius: 10px; padding: 10px 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
     .sync-bar {
       position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px;
@@ -83,12 +99,21 @@
     .modal.open { display: flex; }
     .modal-card {
       background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-      padding: 20px; width: 100%; max-width: 420px;
+      padding: 20px; width: 100%; max-width: 440px; max-height: 85vh; overflow-y: auto;
     }
     .modal-card label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
-    .modal-card input {
-      width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+    .modal-card input, .modal-card select {
+      width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border);
       background: var(--bg); color: var(--text); font-size: 14px;
+    }
+    .cat-list-item, .tag-assign-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px;
+    }
+    .tag-assign-row select { width: auto; min-width: 135px; padding: 6px 8px; }
+    .del-btn {
+      background: transparent; border: 1px solid var(--red); color: var(--red);
+      border-radius: 8px; padding: 4px 9px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
     .modal-actions { display: flex; gap: 8px; margin-top: 16px; }
     .modal-actions button { flex: 1; padding: 10px; border-radius: 10px; border: none; font-weight: 600; cursor: pointer; }
@@ -97,12 +122,16 @@
 <body>
   <header>
     <div class="status-pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Ready</span></div>
-    <button class="icon-btn" id="settingsBtn">⚙ Settings</button>
+    <div class="header-actions">
+      <button class="icon-btn" id="categoriesBtn">Categories</button>
+      <button class="icon-btn" id="settingsBtn">⚙ Settings</button>
+    </div>
   </header>
 
   <div class="date-bar">
     <button class="icon-btn" id="prevDay">◀</button>
     <input type="date" id="datePicker" />
+    <button class="today-btn" id="todayBtn">Today</button>
     <button class="icon-btn" id="nextDay">▶</button>
   </div>
 
@@ -114,9 +143,10 @@
   </div>
 
   <h2>Tags</h2>
-  <div class="tags-grid" id="tagsGrid"></div>
+  <div id="tagsContainer"></div>
   <div class="add-row">
     <input type="text" id="newTagInput" placeholder="New tag (e.g. sauna)" />
+    <select id="newTagCategory"></select>
     <button id="addTagBtn">+ Add</button>
   </div>
 
@@ -140,6 +170,22 @@
     </div>
   </div>
 
+  <div class="modal" id="categoriesModal">
+    <div class="modal-card">
+      <h3 style="margin:0 0 8px;">Manage Tag Categories</h3>
+      <div class="add-row" style="margin-top:4px;margin-bottom:10px;">
+        <input type="text" id="newCatInput" placeholder="New category (e.g. body, mind, habits, social)" />
+        <button id="addCatBtn">+ Add</button>
+      </div>
+      <div id="categoryList"></div>
+      <h4 style="margin:14px 0 6px;color:var(--muted);font-size:12px;text-transform:uppercase;">Assign Tags to Categories</h4>
+      <div id="tagAssignmentsList"></div>
+      <div class="modal-actions">
+        <button style="background:#38bdf8;color:#0f172a;" id="closeCategories">Done</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
 
@@ -149,25 +195,53 @@
       "socialized", "solo_reset", "stretch", "supplements", "transit_day",
       "traveling_personal", "traveling_work", "weed"
     ];
+    const DEFAULT_CATEGORIES = ["Body", "Mind", "Habits", "Social", "Uncategorized"];
 
-    function localDateStr(d = new Date()) {
+    function localDateStr(offsetDays = 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
       const y = d.getFullYear();
       const m = String(d.getMonth() + 1).padStart(2, "0");
       const day = String(d.getDate()).padStart(2, "0");
       return `${y}-${m}-${day}`;
     }
 
+    function maxAllowedDateStr() {
+      return localDateStr(1); // Tomorrow is the latest allowed date
+    }
+
+    function clampDate(dateStr) {
+      const maxD = maxAllowedDateStr();
+      if (!dateStr) return localDateStr(0);
+      return dateStr > maxD ? maxD : dateStr;
+    }
+
+    function roundStep(val, step) {
+      const factor = Math.round(1 / step);
+      return Math.round(val * factor) / factor;
+    }
+
     let state = JSON.parse(localStorage.getItem("tracker_state") || "null") || {
       knownMetrics: [...DEFAULT_METRICS],
       knownTags: [...DEFAULT_TAGS],
+      categories: [...DEFAULT_CATEGORIES],
+      tagCategories: {},
       metricsByDate: {},
       tagsByDate: {},
       pendingDates: []
     };
+    if (!Array.isArray(state.categories) || !state.categories.length) state.categories = [...DEFAULT_CATEGORIES];
+    if (!state.categories.includes("Uncategorized")) state.categories.push("Uncategorized");
+    if (!state.tagCategories) state.tagCategories = {};
+
+    state.knownTags.forEach((t) => {
+      if (!state.tagCategories[t]) state.tagCategories[t] = "Uncategorized";
+    });
+
     let config = JSON.parse(localStorage.getItem("tracker_config") || "null") || {
       owner: "erikseidelmann-bit", repo: "personal_tracker", token: ""
     };
-    let currentDate = localDateStr();
+    let currentDate = clampDate(localDateStr(0));
 
     function saveState() { localStorage.setItem("tracker_state", JSON.stringify(state)); }
     function markPending(date) {
@@ -193,14 +267,37 @@
       }
     }
 
+    function renderCategorySelects() {
+      const addSel = document.getElementById("newTagCategory");
+      const prev = addSel.value;
+      addSel.innerHTML = "";
+      state.categories.forEach((cat) => {
+        const opt = document.createElement("option");
+        opt.value = cat;
+        opt.textContent = cat;
+        addSel.appendChild(opt);
+      });
+      if (prev && state.categories.includes(prev)) addSel.value = prev;
+      else if (state.categories.includes("Uncategorized")) addSel.value = "Uncategorized";
+    }
+
     function render() {
-      document.getElementById("datePicker").value = currentDate;
+      currentDate = clampDate(currentDate);
+      const maxD = maxAllowedDateStr();
+      const picker = document.getElementById("datePicker");
+      picker.max = maxD;
+      picker.value = currentDate;
+      document.getElementById("nextDay").disabled = currentDate >= maxD;
+
+      renderCategorySelects();
+
       const dayMetrics = state.metricsByDate[currentDate] || {};
       const dayTags = new Set(state.tagsByDate[currentDate] || []);
 
       const mList = document.getElementById("metricsList");
       mList.innerHTML = "";
       state.knownMetrics.forEach((metric) => {
+        const step = metric === "water" ? 0.5 : 1;
         const val = dayMetrics[metric] ?? "";
         const row = document.createElement("div");
         row.className = "metric-row";
@@ -208,7 +305,7 @@
           <span class="metric-name">${metric.replace(/_/g, " ")}</span>
           <div class="stepper">
             <button data-act="dec">−</button>
-            <input type="number" step="any" value="${val}" placeholder="–" />
+            <input type="number" step="${step}" value="${val}" placeholder="–" />
             <button data-act="inc">+</button>
           </div>
         `;
@@ -219,44 +316,65 @@
             delete state.metricsByDate[currentDate][metric];
             input.value = "";
           } else {
-            state.metricsByDate[currentDate][metric] = Number(newVal);
-            input.value = Number(newVal);
+            const clean = roundStep(Number(newVal), step);
+            state.metricsByDate[currentDate][metric] = clean;
+            input.value = clean;
           }
           markPending(currentDate);
         };
-        row.querySelector('[data-act="dec"]').onclick = () => setVal(Math.max(0, (Number(input.value) || 0) - 1));
-        row.querySelector('[data-act="inc"]').onclick = () => setVal((Number(input.value) || 0) + 1);
+        row.querySelector('[data-act="dec"]').onclick = () => {
+          const next = roundStep(Math.max(0, (Number(input.value) || 0) - step), step);
+          setVal(next);
+        };
+        row.querySelector('[data-act="inc"]').onclick = () => {
+          const next = roundStep((Number(input.value) || 0) + step, step);
+          setVal(next);
+        };
         input.onchange = () => setVal(input.value);
         mList.appendChild(row);
       });
 
-      const tGrid = document.getElementById("tagsGrid");
-      tGrid.innerHTML = "";
-      state.knownTags.forEach((tag) => {
-        const btn = document.createElement("button");
-        btn.className = "tag-chip" + (dayTags.has(tag) ? " active" : "");
-        btn.textContent = tag.replace(/_/g, " ");
-        btn.onclick = () => {
-          if (dayTags.has(tag)) dayTags.delete(tag); else dayTags.add(tag);
-          state.tagsByDate[currentDate] = Array.from(dayTags).sort();
-          markPending(currentDate);
-          render();
-        };
-        tGrid.appendChild(btn);
+      const tContainer = document.getElementById("tagsContainer");
+      tContainer.innerHTML = "";
+      state.categories.forEach((cat) => {
+        const catTags = state.knownTags.filter((t) => (state.tagCategories[t] || "Uncategorized") === cat);
+        if (!catTags.length) return;
+        const sec = document.createElement("div");
+        sec.className = "cat-section";
+        sec.innerHTML = `<div class="cat-title">${cat}</div><div class="tags-grid"></div>`;
+        const grid = sec.querySelector(".tags-grid");
+        catTags.forEach((tag) => {
+          const btn = document.createElement("button");
+          btn.className = "tag-chip" + (dayTags.has(tag) ? " active" : "");
+          btn.textContent = tag.replace(/_/g, " ");
+          btn.onclick = () => {
+            if (dayTags.has(tag)) dayTags.delete(tag); else dayTags.add(tag);
+            state.tagsByDate[currentDate] = Array.from(dayTags).sort();
+            markPending(currentDate);
+            render();
+          };
+          grid.appendChild(btn);
+        });
+        tContainer.appendChild(sec);
       });
+
       updateStatus();
     }
 
     function shiftDate(days) {
       const [y, m, d] = currentDate.split("-").map(Number);
       const dt = new Date(y, m - 1, d + days);
-      currentDate = localDateStr(dt);
+      const sy = dt.getFullYear();
+      const sm = String(dt.getMonth() + 1).padStart(2, "0");
+      const sd = String(dt.getDate()).padStart(2, "0");
+      currentDate = clampDate(`${sy}-${sm}-${sd}`);
       render();
     }
 
     document.getElementById("prevDay").onclick = () => shiftDate(-1);
     document.getElementById("nextDay").onclick = () => shiftDate(1);
-    document.getElementById("datePicker").onchange = (e) => { currentDate = e.target.value; render(); };
+    document.getElementById("todayBtn").onclick = () => { currentDate = localDateStr(0); render(); };
+    document.getElementById("datePicker").onchange = (e) => { currentDate = clampDate(e.target.value); render(); };
 
     document.getElementById("addMetricBtn").onclick = () => {
       const name = document.getElementById("newMetricInput").value.trim().toLowerCase().replace(/\s+/g, "_");
@@ -270,13 +388,80 @@
 
     document.getElementById("addTagBtn").onclick = () => {
       const name = document.getElementById("newTagInput").value.trim().toLowerCase().replace(/\s+/g, "_");
+      const cat = document.getElementById("newTagCategory").value || "Uncategorized";
       if (name && !state.knownTags.includes(name)) {
         state.knownTags.push(name);
         state.knownTags.sort();
+      }
+      if (name) {
+        state.tagCategories[name] = cat;
         saveState();
         render();
       }
       document.getElementById("newTagInput").value = "";
+    };
+
+    // --- Categories Modal ---
+    const catModal = document.getElementById("categoriesModal");
+    function renderCategoriesModal() {
+      const listEl = document.getElementById("categoryList");
+      listEl.innerHTML = "";
+      state.categories.forEach((cat) => {
+        const item = document.createElement("div");
+        item.className = "cat-list-item";
+        const canDelete = cat !== "Uncategorized";
+        item.innerHTML = `
+          <span><strong>${cat}</strong></span>
+          ${canDelete ? `<button class="del-btn" data-cat="${cat}">Delete</button>` : `<span style="color:var(--muted);font-size:12px;">Default</span>`}
+        `;
+        const delBtn = item.querySelector(".del-btn");
+        if (delBtn) {
+          delBtn.onclick = () => {
+            state.categories = state.categories.filter((c) => c !== cat);
+            Object.keys(state.tagCategories).forEach((t) => {
+              if (state.tagCategories[t] === cat) state.tagCategories[t] = "Uncategorized";
+            });
+            saveState();
+            renderCategoriesModal();
+            render();
+          };
+        }
+        listEl.appendChild(item);
+      });
+
+      const assignEl = document.getElementById("tagAssignmentsList");
+      assignEl.innerHTML = "";
+      [...state.knownTags].sort().forEach((tag) => {
+        const row = document.createElement("div");
+        row.className = "tag-assign-row";
+        const currentCat = state.tagCategories[tag] || "Uncategorized";
+        const opts = state.categories.map((c) => `<option value="${c}" ${c === currentCat ? "selected" : ""}>${c}</option>`).join("");
+        row.innerHTML = `<span>${tag.replace(/_/g, " ")}</span><select>${opts}</select>`;
+        row.querySelector("select").onchange = (e) => {
+          state.tagCategories[tag] = e.target.value;
+          saveState();
+          render();
+        };
+        assignEl.appendChild(row);
+      });
+    }
+
+    document.getElementById("categoriesBtn").onclick = () => {
+      renderCategoriesModal();
+      catModal.classList.add("open");
+    };
+    document.getElementById("closeCategories").onclick = () => catModal.classList.remove("open");
+    document.getElementById("addCatBtn").onclick = () => {
+      const raw = document.getElementById("newCatInput").value.trim();
+      if (!raw) return;
+      const formatted = raw.charAt(0).toUpperCase() + raw.slice(1);
+      if (!state.categories.includes(formatted)) {
+        state.categories.splice(state.categories.indexOf("Uncategorized"), 0, formatted);
+        saveState();
+        renderCategoriesModal();
+        render();
+      }
+      document.getElementById("newCatInput").value = "";
     };
 
     // --- CSV & GitHub API Helpers ---
@@ -301,7 +486,7 @@
 
     async function ghGet(path) {
       const url = `https://api.github.com/repos/${config.owner}/${config.repo}/contents/${path}`;
-      const res = await fetch(url, {cache: "no-store", headers: { Authorization: `Bearer ${config.token}`, Accept: "application/vnd.github+json" } });
+      const res = await fetch(url, { cache: "no-store", headers: { Authorization: `Bearer ${config.token}`, Accept: "application/vnd.github+json" } });
       if (res.status === 404) return { content: "", sha: null };
       if (!res.ok) throw new Error(`GitHub GET ${path}: ${res.status}`);
       const json = await res.json();
@@ -340,7 +525,10 @@
             const [d, tStr = ""] = parseCSVLine(line);
             const list = tStr.split(",").map((s) => s.trim()).filter(Boolean);
             mergedTags[d] = list;
-            list.forEach((t) => { if (!state.knownTags.includes(t)) state.knownTags.push(t); });
+            list.forEach((t) => {
+              if (!state.knownTags.includes(t)) state.knownTags.push(t);
+              if (!state.tagCategories[t]) state.tagCategories[t] = "Uncategorized";
+            });
           });
         }
         pendingSet.forEach((d) => {
@@ -363,7 +551,7 @@
           remoteMetricsFile.content.trim().split(/\r?\n/).slice(1).forEach((line) => {
             if (!line.trim()) return;
             const [d, m, v] = parseCSVLine(line);
-            if (!d || !m) return;
+            if (!d || !m || m === "energy") return;
             if (!mergedMetrics[d]) mergedMetrics[d] = {};
             mergedMetrics[d][m] = isNaN(Number(v)) ? v : Number(v);
             if (!state.knownMetrics.includes(m)) state.knownMetrics.push(m);
