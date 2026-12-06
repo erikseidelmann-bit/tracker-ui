@@ -69,11 +69,41 @@
     .mini-btn:disabled { opacity: 0.35; cursor: not-allowed; }
     .mini-btn.danger { color: var(--red); border-color: rgba(239, 68, 68, 0.5); }
     .empty-hint { font-size: 12px; color: var(--muted); font-style: italic; }
+
+    /* Metric rows */
     .metric-row {
-      display: flex; align-items: center; justify-content: space-between;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
       background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
     }
+    .metric-row.scale-card, .metric-row.edit-card {
+      flex-direction: column; align-items: stretch; gap: 10px;
+    }
+    .metric-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .metric-label-wrap { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
     .metric-name { font-size: 15px; font-weight: 500; text-transform: capitalize; }
+    .step-hint { font-size: 11px; color: var(--muted); }
+    .scale-val { font-size: 13px; font-weight: 700; color: var(--accent); }
+    .scale-grid {
+      display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px;
+    }
+    .scale-btn {
+      height: 36px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 600;
+      cursor: pointer; padding: 0;
+    }
+    .scale-btn.active {
+      background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700;
+    }
+    .metric-edit-controls {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .metric-edit-controls select, .metric-edit-controls input {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 8px; font-size: 13px;
+    }
+    .metric-edit-controls input { width: 76px; text-align: center; }
     .stepper { display: flex; align-items: center; gap: 8px; }
     .stepper button {
       width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border);
@@ -83,6 +113,8 @@
       width: 64px; height: 36px; text-align: center; font-size: 16px; font-weight: 600;
       background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
     }
+
+    /* Tags & inputs */
     .tags-grid { display: flex; flex-wrap: wrap; gap: 8px; }
     .tag-chip {
       padding: 9px 14px; border-radius: 999px; font-size: 14px; font-weight: 500;
@@ -98,16 +130,23 @@
       background: var(--card); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 5px 8px; font-size: 13px; max-width: 160px;
     }
-    .add-row { display: flex; gap: 8px; margin-top: 10px; }
+    .add-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
     .add-row input, .add-row select {
       background: var(--card); border: 1px solid var(--border); color: var(--text);
       border-radius: 10px; padding: 10px 12px; font-size: 14px;
     }
-    .add-row input { flex: 1; min-width: 0; }
+    .add-row input[type="text"] { flex: 1; min-width: 150px; }
+    .add-row .step-input { width: 82px; text-align: center; }
     .add-row button {
       background: var(--card); border: 1px solid var(--accent); color: var(--accent);
       border-radius: 10px; padding: 10px 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
+    .add-metric-box {
+      display: flex; flex-direction: column; gap: 8px; margin-top: 10px;
+      background: rgba(30, 41, 59, 0.45); border: 1px solid var(--border); border-radius: 12px; padding: 10px;
+    }
+    .add-metric-box .add-row { margin-top: 0; }
+    .step-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
     .hidden { display: none !important; }
     .sync-bar {
       position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px;
@@ -152,11 +191,25 @@
 
   <div class="section-header">
     <h2>Metrics</h2>
+    <button class="organize-btn" id="toggleEditMetricsBtn">✎ Edit</button>
   </div>
   <div id="metricsList"></div>
-  <div class="add-row">
-    <input type="text" id="newMetricInput" placeholder="New metric (e.g. reading_mins)" />
-    <button id="addMetricBtn">+ Add</button>
+
+  <div class="add-metric-box">
+    <div class="add-row">
+      <input type="text" id="newMetricInput" placeholder="New metric (e.g. reading_mins)" />
+    </div>
+    <div class="add-row" style="align-items:center;">
+      <select id="newMetricType" style="flex:1;">
+        <option value="number">Numeric</option>
+        <option value="scale">Scale (1–10)</option>
+      </select>
+      <label class="step-wrap" id="newMetricStepWrap">
+        ±
+        <input type="number" id="newMetricStep" class="step-input" step="any" min="0.01" value="1" />
+      </label>
+      <button id="addMetricBtn">+ Add</button>
+    </div>
   </div>
 
   <div class="section-header">
@@ -201,6 +254,13 @@
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
 
     const DEFAULT_METRICS = ["mood", "energy_level", "water", "coffees", "alcoholic_drinks"];
+    const DEFAULT_METRIC_CONFIG = {
+      mood: { type: "scale", min: 1, max: 10 },
+      energy_level: { type: "scale", min: 1, max: 10 },
+      water: { type: "number", step: 0.5 },
+      coffees: { type: "number", step: 1 },
+      alcoholic_drinks: { type: "number", step: 1 }
+    };
     const DEFAULT_TAGS = [
       "basic_exercise", "evening_fibre", "hobby", "homemade_meals", "morning_hydration",
       "socialized", "solo_reset", "stretch", "supplements", "transit_day",
@@ -223,13 +283,13 @@
       if (!dateStr) return localDateStr(0);
       return dateStr > maxD ? maxD : dateStr;
     }
-    function roundStep(val, step) {
-      const factor = Math.round(1 / step);
-      return Math.round(val * factor) / factor;
+    function cleanFloat(val) {
+      return Math.round(val * 10000) / 10000;
     }
 
     let state = JSON.parse(localStorage.getItem("tracker_state") || "null") || {
       knownMetrics: [...DEFAULT_METRICS],
+      metricConfig: JSON.parse(JSON.stringify(DEFAULT_METRIC_CONFIG)),
       knownTags: [...DEFAULT_TAGS],
       categories: [...DEFAULT_CATEGORIES],
       tagCategories: {},
@@ -239,13 +299,37 @@
       configPending: false
     };
 
-    function normalizeCategories() {
+    function getMetricConfig(metric) {
+      const cfg = state.metricConfig && state.metricConfig[metric];
+      if (cfg && cfg.type === "scale") return { type: "scale", min: 1, max: 10 };
+      if (cfg && cfg.type === "number") {
+        const s = Number(cfg.step);
+        return { type: "number", step: s > 0 ? cleanFloat(s) : 1 };
+      }
+      if (DEFAULT_METRIC_CONFIG[metric]) return { ...DEFAULT_METRIC_CONFIG[metric] };
+      return { type: "number", step: 1 };
+    }
+
+    function normalizeConfig() {
+      if (!Array.isArray(state.knownMetrics) || state.knownMetrics.length === 0) {
+        state.knownMetrics = [...DEFAULT_METRICS];
+      }
+      state.knownMetrics = state.knownMetrics.filter((m, i, arr) => m && m !== "energy" && m !== "overall_mood" && arr.indexOf(m) === i);
+
+      if (!state.metricConfig || typeof state.metricConfig !== "object") {
+        state.metricConfig = JSON.parse(JSON.stringify(DEFAULT_METRIC_CONFIG));
+      }
+      state.knownMetrics.forEach((m) => {
+        state.metricConfig[m] = getMetricConfig(m);
+      });
+
       if (!Array.isArray(state.categories) || state.categories.length === 0) {
         state.categories = [...DEFAULT_CATEGORIES];
       }
       state.categories = state.categories.filter((c, i, arr) => c && arr.indexOf(c) === i);
       state.categories = state.categories.filter((c) => c !== "Uncategorized");
       state.categories.push("Uncategorized");
+
       if (!state.tagCategories || typeof state.tagCategories !== "object") state.tagCategories = {};
       state.knownTags.forEach((t) => {
         if (!state.categories.includes(state.tagCategories[t])) {
@@ -253,12 +337,13 @@
         }
       });
     }
-    normalizeCategories();
+    normalizeConfig();
 
     let config = JSON.parse(localStorage.getItem("tracker_config") || "null") || {
       owner: "erikseidelmann-bit", repo: "personal_tracker", token: ""
     };
     let currentDate = clampDate(localDateStr(0));
+    let editingMetrics = false;
     let editingTags = false;
 
     function saveState() { localStorage.setItem("tracker_state", JSON.stringify(state)); }
@@ -284,7 +369,7 @@
         txt.textContent = hasPending ? "Offline (unsynced)" : "Offline";
       } else if (hasPending) {
         dot.className = "dot pending";
-        txt.textContent = n > 0 ? `${n} day${n > 1 ? "s" : ""} pending` : "Layout pending";
+        txt.textContent = n > 0 ? `${n} day${n > 1 ? "s" : ""} pending` : "Config pending";
       } else {
         dot.className = "dot";
         txt.textContent = config.token ? "Synced" : "Not connected";
@@ -305,14 +390,28 @@
       else addSel.value = "Uncategorized";
     }
 
+    function setMetricValue(metric, newVal) {
+      if (!state.metricsByDate[currentDate]) state.metricsByDate[currentDate] = {};
+      if (newVal === "" || newVal === null || newVal === undefined || isNaN(Number(newVal))) {
+        delete state.metricsByDate[currentDate][metric];
+      } else {
+        state.metricsByDate[currentDate][metric] = cleanFloat(Number(newVal));
+      }
+      markPending(currentDate);
+    }
+
     function render() {
-      normalizeCategories();
+      normalizeConfig();
       currentDate = clampDate(currentDate);
       const maxD = maxAllowedDateStr();
       const picker = document.getElementById("datePicker");
       picker.max = maxD;
       picker.value = currentDate;
       document.getElementById("nextDay").disabled = currentDate >= maxD;
+
+      const editMetricsBtn = document.getElementById("toggleEditMetricsBtn");
+      editMetricsBtn.textContent = editingMetrics ? "✓ Done" : "✎ Edit";
+      editMetricsBtn.classList.toggle("active", editingMetrics);
 
       const orgBtn = document.getElementById("toggleEditTagsBtn");
       orgBtn.textContent = editingTags ? "✓ Done" : "✎ Organize";
@@ -325,37 +424,151 @@
       const dayMetrics = state.metricsByDate[currentDate] || {};
       const mList = document.getElementById("metricsList");
       mList.innerHTML = "";
-      state.knownMetrics.forEach((metric) => {
-        const step = metric === "water" ? 0.5 : 1;
+
+      state.knownMetrics.forEach((metric, idx) => {
+        const mCfg = getMetricConfig(metric);
         const val = dayMetrics[metric] ?? "";
-        const row = document.createElement("div");
-        row.className = "metric-row";
-        row.innerHTML = `
-          <span class="metric-name"></span>
-          <div class="stepper">
-            <button data-act="dec">−</button>
-            <input type="number" step="${step}" value="${val}" placeholder="–" />
-            <button data-act="inc">+</button>
-          </div>
-        `;
-        row.querySelector(".metric-name").textContent = metric.replace(/_/g, " ");
-        const input = row.querySelector("input");
-        const setVal = (newVal) => {
-          if (!state.metricsByDate[currentDate]) state.metricsByDate[currentDate] = {};
-          if (newVal === "" || newVal === null || isNaN(Number(newVal))) {
-            delete state.metricsByDate[currentDate][metric];
-            input.value = "";
-          } else {
-            const clean = roundStep(Number(newVal), step);
-            state.metricsByDate[currentDate][metric] = clean;
-            input.value = clean;
+
+        if (editingMetrics) {
+          const row = document.createElement("div");
+          row.className = "metric-row edit-card";
+
+          const top = document.createElement("div");
+          top.className = "metric-top";
+          const nameEl = document.createElement("span");
+          nameEl.className = "metric-name";
+          nameEl.textContent = metric.replace(/_/g, " ");
+
+          const orderCtrls = document.createElement("div");
+          orderCtrls.className = "cat-controls";
+          const upBtn = document.createElement("button");
+          upBtn.className = "mini-btn";
+          upBtn.textContent = "↑";
+          upBtn.disabled = idx <= 0;
+          upBtn.onclick = () => {
+            [state.knownMetrics[idx - 1], state.knownMetrics[idx]] = [state.knownMetrics[idx], state.knownMetrics[idx - 1]];
+            markConfigPending();
+            render();
+          };
+          const dnBtn = document.createElement("button");
+          dnBtn.className = "mini-btn";
+          dnBtn.textContent = "↓";
+          dnBtn.disabled = idx >= state.knownMetrics.length - 1;
+          dnBtn.onclick = () => {
+            [state.knownMetrics[idx], state.knownMetrics[idx + 1]] = [state.knownMetrics[idx + 1], state.knownMetrics[idx]];
+            markConfigPending();
+            render();
+          };
+          orderCtrls.append(upBtn, dnBtn);
+          top.append(nameEl, orderCtrls);
+
+          const ctrls = document.createElement("div");
+          ctrls.className = "metric-edit-controls";
+
+          const typeSel = document.createElement("select");
+          typeSel.innerHTML = `<option value="number">Numeric</option><option value="scale">Scale (1–10)</option>`;
+          typeSel.value = mCfg.type;
+          typeSel.onchange = () => {
+            if (typeSel.value === "scale") {
+              state.metricConfig[metric] = { type: "scale", min: 1, max: 10 };
+            } else {
+              const prevStep = mCfg.step || 1;
+              state.metricConfig[metric] = { type: "number", step: prevStep };
+            }
+            markConfigPending();
+            render();
+          };
+          ctrls.appendChild(typeSel);
+
+          if (mCfg.type === "number") {
+            const stepLabel = document.createElement("label");
+            stepLabel.className = "step-wrap";
+            stepLabel.textContent = "Step ±";
+            const stepInp = document.createElement("input");
+            stepInp.type = "number";
+            stepInp.step = "any";
+            stepInp.min = "0.01";
+            stepInp.value = mCfg.step;
+            stepInp.onchange = () => {
+              const parsed = Number(stepInp.value);
+              state.metricConfig[metric] = { type: "number", step: parsed > 0 ? cleanFloat(parsed) : 1 };
+              markConfigPending();
+              render();
+            };
+            stepLabel.appendChild(stepInp);
+            ctrls.appendChild(stepLabel);
           }
-          markPending(currentDate);
-        };
-        row.querySelector('[data-act="dec"]').onclick = () => setVal(roundStep(Math.max(0, (Number(input.value) || 0) - step), step));
-        row.querySelector('[data-act="inc"]').onclick = () => setVal(roundStep((Number(input.value) || 0) + step, step));
-        input.onchange = () => setVal(input.value);
-        mList.appendChild(row);
+
+          row.append(top, ctrls);
+          mList.appendChild(row);
+          return;
+        }
+
+        if (mCfg.type === "scale") {
+          const card = document.createElement("div");
+          card.className = "metric-row scale-card";
+
+          const top = document.createElement("div");
+          top.className = "metric-top";
+          const nameEl = document.createElement("span");
+          nameEl.className = "metric-name";
+          nameEl.textContent = metric.replace(/_/g, " ");
+          const valBadge = document.createElement("span");
+          valBadge.className = "scale-val";
+          valBadge.textContent = val !== "" ? `${val} / 10` : "–";
+          top.append(nameEl, valBadge);
+
+          const grid = document.createElement("div");
+          grid.className = "scale-grid";
+          for (let n = 1; n <= 10; n++) {
+            const btn = document.createElement("button");
+            btn.className = "scale-btn" + (val !== "" && Number(val) === n ? " active" : "");
+            btn.textContent = n;
+            btn.onclick = () => {
+              if (val !== "" && Number(val) === n) {
+                setMetricValue(metric, "");
+              } else {
+                setMetricValue(metric, n);
+              }
+              render();
+            };
+            grid.appendChild(btn);
+          }
+
+          card.append(top, grid);
+          mList.appendChild(card);
+        } else {
+          const step = mCfg.step;
+          const row = document.createElement("div");
+          row.className = "metric-row";
+          row.innerHTML = `
+            <div class="metric-label-wrap">
+              <span class="metric-name"></span>
+              <span class="step-hint">±${step}</span>
+            </div>
+            <div class="stepper">
+              <button data-act="dec">−</button>
+              <input type="number" step="any" value="${val}" placeholder="–" />
+              <button data-act="inc">+</button>
+            </div>
+          `;
+          row.querySelector(".metric-name").textContent = metric.replace(/_/g, " ");
+          const input = row.querySelector("input");
+          const updateInput = (newVal) => {
+            if (newVal === "" || newVal === null || isNaN(Number(newVal))) {
+              setMetricValue(metric, "");
+              input.value = "";
+            } else {
+              const clean = cleanFloat(Number(newVal));
+              setMetricValue(metric, clean);
+              input.value = clean;
+            }
+          };
+          row.querySelector('[data-act="dec"]').onclick = () => updateInput(Math.max(0, (Number(input.value) || 0) - step));
+          row.querySelector('[data-act="inc"]').onclick = () => updateInput((Number(input.value) || 0) + step);
+          input.onchange = () => updateInput(input.value);
+          mList.appendChild(row);
+        }
       });
 
       // --- Tags ---
@@ -511,7 +724,34 @@
     document.getElementById("nextDay").onclick = () => shiftDate(1);
     document.getElementById("todayBtn").onclick = () => { currentDate = localDateStr(0); render(); };
     document.getElementById("datePicker").onchange = (e) => { currentDate = clampDate(e.target.value); render(); };
+    document.getElementById("toggleEditMetricsBtn").onclick = () => { editingMetrics = !editingMetrics; render(); };
     document.getElementById("toggleEditTagsBtn").onclick = () => { editingTags = !editingTags; render(); };
+
+    const newMetricTypeSel = document.getElementById("newMetricType");
+    const newMetricStepWrap = document.getElementById("newMetricStepWrap");
+    newMetricTypeSel.onchange = () => {
+      newMetricStepWrap.classList.toggle("hidden", newMetricTypeSel.value === "scale");
+    };
+
+    document.getElementById("addMetricBtn").onclick = () => {
+      const name = document.getElementById("newMetricInput").value.trim().toLowerCase().replace(/\s+/g, "_");
+      if (!name) return;
+      const type = newMetricTypeSel.value;
+      const stepVal = Number(document.getElementById("newMetricStep").value);
+
+      if (!state.knownMetrics.includes(name)) {
+        state.knownMetrics.push(name);
+      }
+      if (type === "scale") {
+        state.metricConfig[name] = { type: "scale", min: 1, max: 10 };
+      } else {
+        state.metricConfig[name] = { type: "number", step: stepVal > 0 ? cleanFloat(stepVal) : 1 };
+      }
+      markConfigPending();
+      render();
+      document.getElementById("newMetricInput").value = "";
+      document.getElementById("newMetricStep").value = "1";
+    };
 
     document.getElementById("addCatBtn").onclick = () => {
       const raw = document.getElementById("newCatInput").value.trim();
@@ -523,16 +763,6 @@
         render();
       }
       document.getElementById("newCatInput").value = "";
-    };
-
-    document.getElementById("addMetricBtn").onclick = () => {
-      const name = document.getElementById("newMetricInput").value.trim().toLowerCase().replace(/\s+/g, "_");
-      if (name && !state.knownMetrics.includes(name)) {
-        state.knownMetrics.push(name);
-        saveState();
-        render();
-      }
-      document.getElementById("newMetricInput").value = "";
     };
 
     document.getElementById("addTagBtn").onclick = () => {
@@ -650,10 +880,15 @@
         }
         state.metricsByDate = mergedMetrics;
 
-        // 3. Sync ui_config.json (categories & tag assignments across devices)
+        // 3. Sync ui_config.json (categories, tag assignments, metric order & types)
         const remoteUiFile = await ghGet("ui_config.json");
         if (state.configPending) {
-          const payload = JSON.stringify({ categories: state.categories, tagCategories: state.tagCategories }, null, 2) + "\n";
+          const payload = JSON.stringify({
+            categories: state.categories,
+            tagCategories: state.tagCategories,
+            knownMetrics: state.knownMetrics,
+            metricConfig: state.metricConfig
+          }, null, 2) + "\n";
           await ghPut("ui_config.json", payload, remoteUiFile.sha, "Update ui_config.json from tracker UI");
           state.configPending = false;
         } else if (remoteUiFile.content.trim()) {
@@ -661,10 +896,17 @@
             const parsed = JSON.parse(remoteUiFile.content);
             if (Array.isArray(parsed.categories)) state.categories = parsed.categories;
             if (parsed.tagCategories && typeof parsed.tagCategories === "object") state.tagCategories = parsed.tagCategories;
+            if (Array.isArray(parsed.knownMetrics) && parsed.knownMetrics.length) {
+              const extras = state.knownMetrics.filter((m) => !parsed.knownMetrics.includes(m));
+              state.knownMetrics = [...parsed.knownMetrics, ...extras];
+            }
+            if (parsed.metricConfig && typeof parsed.metricConfig === "object") {
+              state.metricConfig = { ...DEFAULT_METRIC_CONFIG, ...parsed.metricConfig };
+            }
           } catch (_) {}
         }
 
-        normalizeCategories();
+        normalizeConfig();
         state.pendingDates = [];
         saveState();
         render();
