@@ -18,6 +18,7 @@
       background: var(--bg); color: var(--text); max-width: 540px; margin-inline: auto;
     }
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 8px; }
+    .header-actions { display: flex; gap: 6px; align-items: center; }
     .status-pill {
       font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px;
       background: var(--card); border: 1px solid var(--border); display: flex; align-items: center; gap: 6px;
@@ -29,6 +30,7 @@
       background: var(--card); color: var(--text); border: 1px solid var(--border);
       border-radius: 10px; padding: 8px 12px; font-size: 14px; cursor: pointer; white-space: nowrap;
     }
+    .icon-btn.gps-ok { border-color: rgba(34, 197, 94, 0.55); color: var(--green); }
     .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .date-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -185,7 +187,10 @@
 <body>
   <header>
     <div class="status-pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Ready</span></div>
-    <button class="icon-btn" id="settingsBtn">⚙ Settings</button>
+    <div class="header-actions">
+      <button class="icon-btn" id="gpsBtn" title="Update today's GPS location for weather">📍</button>
+      <button class="icon-btn" id="settingsBtn">⚙ Settings</button>
+    </div>
   </header>
 
   <div class="date-bar">
@@ -285,6 +290,7 @@
       "traveling_personal", "traveling_work", "weed"
     ];
     const DEFAULT_CATEGORIES = ["Body", "Mind", "Habits", "Social", "Uncategorized"];
+    const LOC_PRIORITY = { manual: 4, pwa_gps: 3, garmin_gps: 2 };
 
     function localDateStr(offsetDays = 0) {
       const d = new Date();
@@ -328,7 +334,9 @@
       tagCategories: {},
       metricsByDate: {},
       tagsByDate: {},
+      locationsByDate: {},
       pendingDates: [],
+      pendingLocationDates: [],
       configPending: false
     };
 
@@ -369,6 +377,9 @@
           state.tagCategories[t] = "Uncategorized";
         }
       });
+
+      if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
+      if (!Array.isArray(state.pendingLocationDates)) state.pendingLocationDates = [];
     }
     normalizeConfig();
 
@@ -387,10 +398,54 @@
       saveState();
       updateStatus();
     }
+    function markLocationPending(date) {
+      if (!state.pendingLocationDates.includes(date)) state.pendingLocationDates.push(date);
+      saveState();
+      updateStatus();
+    }
     function markConfigPending() {
       state.configPending = true;
       saveState();
       updateStatus();
+    }
+
+    function updateGpsButton() {
+      const btn = document.getElementById("gpsBtn");
+      const todayLoc = state.locationsByDate[localDateStr(0)];
+      if (todayLoc && todayLoc.source === "pwa_gps") {
+        btn.classList.add("gps-ok");
+        btn.title = `Today's GPS saved (${todayLoc.lat}, ${todayLoc.lon}) — tap to refresh`;
+      } else {
+        btn.classList.remove("gps-ok");
+        btn.title = "Capture today's GPS location for weather";
+      }
+    }
+
+    function captureTodayLocation(force = false) {
+      if (!("geolocation" in navigator)) {
+        if (force) alert("Geolocation is not supported in this browser.");
+        return;
+      }
+      const today = localDateStr(0);
+      const existing = state.locationsByDate[today];
+      if (!force && existing && existing.source === "pwa_gps") return;
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = Math.round(pos.coords.latitude * 100) / 100;
+          const lon = Math.round(pos.coords.longitude * 100) / 100;
+          if (!existing || existing.lat !== lat || existing.lon !== lon || existing.source !== "pwa_gps") {
+            state.locationsByDate[today] = { lat, lon, source: "pwa_gps" };
+            markLocationPending(today);
+          }
+          updateGpsButton();
+          if (force) updateStatus(`GPS saved (${lat}, ${lon})`);
+        },
+        (err) => {
+          if (force) alert("Could not get GPS location: " + err.message);
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 1800000 }
+      );
     }
 
     function updateStatus(msg) {
@@ -398,13 +453,16 @@
       const txt = document.getElementById("statusText");
       if (msg) { txt.textContent = msg; return; }
       const n = state.pendingDates.length;
-      const hasPending = n > 0 || state.configPending;
+      const locN = state.pendingLocationDates.length;
+      const hasPending = n > 0 || locN > 0 || state.configPending;
       if (!navigator.onLine) {
         dot.className = "dot offline";
         txt.textContent = hasPending ? "Offline (unsynced)" : "Offline";
       } else if (hasPending) {
         dot.className = "dot pending";
-        txt.textContent = n > 0 ? `${n} day${n > 1 ? "s" : ""} pending` : "Config pending";
+        if (n > 0) txt.textContent = `${n} day${n > 1 ? "s" : ""} pending`;
+        else if (locN > 0) txt.textContent = "Location pending";
+        else txt.textContent = "Config pending";
       } else {
         dot.className = "dot";
         txt.textContent = config.token ? "Synced" : "Not connected";
@@ -444,6 +502,7 @@
       picker.value = currentDate;
       document.getElementById("dateLabel").textContent = formatDisplayDate(currentDate);
       document.getElementById("nextDay").disabled = currentDate >= maxD;
+      updateGpsButton();
 
       const addMetricToggle = document.getElementById("toggleAddMetricBtn");
       addMetricToggle.textContent = addingMetric ? "✕ Close" : "+ Add";
@@ -571,11 +630,8 @@
             btn.className = "scale-btn" + (val !== "" && Number(val) === n ? " active" : "");
             btn.textContent = n;
             btn.onclick = () => {
-              if (val !== "" && Number(val) === n) {
-                setMetricValue(metric, "");
-              } else {
-                setMetricValue(metric, n);
-              }
+              if (val !== "" && Number(val) === n) setMetricValue(metric, "");
+              else setMetricValue(metric, n);
               render();
             };
             grid.appendChild(btn);
@@ -774,6 +830,7 @@
     });
     datePickerEl.onchange = (e) => { currentDate = clampDate(e.target.value); render(); };
 
+    document.getElementById("gpsBtn").onclick = () => captureTodayLocation(true);
     document.getElementById("prevDay").onclick = () => shiftDate(-1);
     document.getElementById("nextDay").onclick = () => shiftDate(1);
     document.getElementById("todayBtn").onclick = () => { currentDate = localDateStr(0); render(); };
@@ -804,14 +861,10 @@
       const type = newMetricTypeSel.value;
       const stepVal = Number(document.getElementById("newMetricStep").value);
 
-      if (!state.knownMetrics.includes(name)) {
-        state.knownMetrics.push(name);
-      }
-      if (type === "scale") {
-        state.metricConfig[name] = { type: "scale", min: 1, max: 10 };
-      } else {
-        state.metricConfig[name] = { type: "number", step: stepVal > 0 ? cleanFloat(stepVal) : 1 };
-      }
+      if (!state.knownMetrics.includes(name)) state.knownMetrics.push(name);
+      if (type === "scale") state.metricConfig[name] = { type: "scale", min: 1, max: 10 };
+      else state.metricConfig[name] = { type: "number", step: stepVal > 0 ? cleanFloat(stepVal) : 1 };
+
       markConfigPending();
       render();
       document.getElementById("newMetricInput").value = "";
@@ -953,7 +1006,42 @@
         }
         state.metricsByDate = mergedMetrics;
 
-        // 3. Sync ui_config.json (categories, tag assignments, metric order & types)
+        // 3. Sync daily_location.csv
+        const remoteLocFile = await ghGet("daily_location.csv");
+        const mergedLocs = {};
+        if (remoteLocFile.content.trim()) {
+          remoteLocFile.content.trim().split(/\r?\n/).slice(1).forEach((line) => {
+            if (!line.trim()) return;
+            const [d, lat, lon, source = "manual"] = parseCSVLine(line);
+            if (!d || isNaN(Number(lat)) || isNaN(Number(lon))) return;
+            mergedLocs[d] = { lat: Number(lat), lon: Number(lon), source: source.trim() || "manual" };
+          });
+        }
+        const pendingLocSet = new Set(state.pendingLocationDates);
+        let locChanged = false;
+        pendingLocSet.forEach((d) => {
+          const localLoc = state.locationsByDate[d];
+          if (!localLoc) return;
+          const remLoc = mergedLocs[d];
+          const remPrio = remLoc ? (LOC_PRIORITY[remLoc.source] || 0) : -1;
+          const locPrio = LOC_PRIORITY[localLoc.source] || 0;
+          if (locPrio >= remPrio) {
+            mergedLocs[d] = localLoc;
+            locChanged = true;
+          }
+        });
+        if (locChanged) {
+          const locLines = ["date,lat,lon,source"];
+          Object.keys(mergedLocs).sort().forEach((d) => {
+            const l = mergedLocs[d];
+            locLines.push(`${d},${l.lat},${l.lon},${l.source}`);
+          });
+          await ghPut("daily_location.csv", locLines.join("\n") + "\n", remoteLocFile.sha, "Update daily_location.csv from mobile GPS");
+        }
+        state.locationsByDate = mergedLocs;
+        state.pendingLocationDates = [];
+
+        // 4. Sync ui_config.json
         const remoteUiFile = await ghGet("ui_config.json");
         if (state.configPending) {
           const payload = JSON.stringify({
@@ -1014,12 +1102,13 @@
     document.getElementById("syncBtn").onclick = syncWithGitHub;
 
     window.addEventListener("online", () => {
-      if (state.pendingDates.length || state.configPending) syncWithGitHub();
+      if (state.pendingDates.length || state.pendingLocationDates.length || state.configPending) syncWithGitHub();
       else updateStatus();
     });
     window.addEventListener("offline", () => updateStatus());
 
     render();
+    captureTodayLocation(false);
     if (config.token && navigator.onLine) syncWithGitHub();
   </script>
 </body>
