@@ -134,7 +134,7 @@ export function getMetricConfig(metric) {
   const chart = cfg.chart || def.chart || "auto";
 
   if (cfg.type === "scale" || (!cfg.type && def.type === "scale")) {
-    return { type: "scale", min: 1, max: 10, unit, category, chart };
+    return { type: "scale", min: 1, max: 10, unit: unit || "/10", category, chart };
   }
   const s = Number(cfg.step ?? def.step ?? 1);
   return { type: "number", step: s > 0 ? cleanFloat(s) : 1, unit, category, chart };
@@ -210,18 +210,22 @@ export function getCatalog() {
     ? state.dashboardData.catalog.map((c) => ({ ...c }))
     : [];
   const byKey = {};
-  base.forEach((c) => { byKey[c.key] = c; });
+  base.forEach((c) => {
+    if (c.unit === "/10" || c.key === "mood" || c.key === "energy") c.is_scale = true;
+    byKey[c.key] = c;
+  });
 
   const coreManual = { water: "water_l", coffees: "coffees", alcoholic_drinks: "alcohol", mood: "mood", energy_level: "energy" };
   state.knownMetrics.forEach((m) => {
     const key = coreManual[m] || `manual_${m}`;
     const mcfg = getMetricConfig(m);
+    const isScale = mcfg.type === "scale" || mcfg.unit === "/10";
     const autoChart = mcfg.chart === "auto"
       ? (LINE_HINTS.some((h) => m.toLowerCase().includes(h)) ? "line" : "bar")
       : mcfg.chart;
 
     if (byKey[key]) {
-      // Live override for custom manual metrics so category/unit/chart updates take effect immediately
+      if (isScale) byKey[key].is_scale = true;
       if (!coreManual[m]) {
         byKey[key].category = mcfg.category;
         if (mcfg.unit) byKey[key].unit = mcfg.unit;
@@ -231,11 +235,12 @@ export function getCatalog() {
       const entry = {
         key,
         label: m.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-        unit: mcfg.unit || "",
+        unit: mcfg.unit || (isScale ? "/10" : ""),
         category: mcfg.category,
         chart: autoChart,
         default_main: false,
-        default_dir: "gte"
+        default_dir: "gte",
+        is_scale: isScale
       };
       base.push(entry);
       byKey[key] = entry;
@@ -352,15 +357,25 @@ export function getEffectiveGoalObj(item, dayObj) {
   return { value: null, dir, isCustom: false };
 }
 
-export function evaluateGoal(val, goalVal, dir = "gte", metricKey = "") {
+export function evaluateGoal(val, goalVal, dir = "gte", metricKey = "", isScale = false) {
   if (val === null || val === undefined || val === "" || isNaN(Number(val))) {
     return { tier: "none", pct: 0, ratio: 0, hit: null };
   }
+  const v = Number(val);
+
+  // Built-in subjective 1–10 scale coloring (Gold only on 9–10, Green 7–8, Orange 5–6, Red 1–4)
+  if ((goalVal === null || goalVal === undefined || isNaN(Number(goalVal))) && isScale) {
+    const pct = Math.max(0.08, Math.min(1, v / 10));
+    if (v >= 9) return { tier: "gold", pct, ratio: v / 10, hit: true };
+    if (v >= 7) return { tier: "green", pct, ratio: v / 10, hit: true };
+    if (v >= 5) return { tier: "yellow", pct, ratio: v / 10, hit: false };
+    return { tier: "red", pct, ratio: v / 10, hit: false };
+  }
+
   if (goalVal === null || goalVal === undefined || isNaN(Number(goalVal))) {
     return { tier: "info", pct: 1, ratio: 1, hit: null };
   }
 
-  const v = Number(val);
   const g = Number(goalVal);
 
   if (dir === "lte") {
@@ -380,14 +395,20 @@ export function evaluateGoal(val, goalVal, dir = "gte", metricKey = "") {
   if (g <= 0) return { tier: "green", pct: 1, ratio: 1, hit: true };
   const ratio = v / g;
   const pct = Math.max(0, Math.min(1, ratio));
+  if (isScale) {
+    if (v >= 9) return { tier: "gold", pct: Math.min(1, v / 10), ratio, hit: true };
+    if (v >= g) return { tier: "green", pct: Math.min(1, v / 10), ratio, hit: true };
+    if (v >= g * 0.7) return { tier: "yellow", pct: Math.min(1, v / 10), ratio, hit: false };
+    return { tier: "red", pct: Math.max(0.08, v / 10), ratio, hit: false };
+  }
   if (ratio >= 1.25) return { tier: "gold", pct: 1, ratio, hit: true };
   if (ratio >= 1.0) return { tier: "green", pct: 1, ratio, hit: true };
   if (ratio >= 0.6) return { tier: "yellow", pct, ratio, hit: false };
   return { tier: "red", pct, ratio, hit: false };
 }
 
-export function computeStreakForMetric(item) {
-  if (!item) return { current: 0, best: 0 };
+export function computeStreakForMetric(item, rangeEndDate = null, rangeDays = null) {
+  if (!item) return { current: 0, periodBest: 0, allTimeBest: 0 };
   const rawDays = (state.dashboardData && Array.isArray(state.dashboardData.days)) ? state.dashboardData.days : [];
   const dateSet = new Set(rawDays.map((d) => d.date));
   Object.keys(state.metricsByDate).forEach((d) => dateSet.add(d));
@@ -395,20 +416,20 @@ export function computeStreakForMetric(item) {
   const dates = Array.from(dateSet).sort();
 
   const evals = [];
-  let best = 0, running = 0, prevMs = null;
+  let allTimeBest = 0, running = 0, prevMs = null;
 
   dates.forEach((dStr) => {
     const day = getMergedDay(dStr);
     const val = day.v[item.key];
     const gObj = getEffectiveGoalObj(item, day);
-    const res = evaluateGoal(val, gObj.value, gObj.dir, item.key);
+    const res = evaluateGoal(val, gObj.value, gObj.dir, item.key, item.is_scale);
     if (res.hit === null) return;
 
     const ms = Date.parse(dStr + "T00:00:00Z");
     evals.push({ dStr, ms, hit: res.hit });
     if (res.hit) {
       running = prevMs !== null && Math.round((ms - prevMs) / 86400000) === 1 ? running + 1 : 1;
-      if (running > best) best = running;
+      if (running > allTimeBest) allTimeBest = running;
       prevMs = ms;
     } else {
       running = 0;
@@ -416,6 +437,26 @@ export function computeStreakForMetric(item) {
     }
   });
 
+  // Record streak within the currently selected timeframe
+  let periodBest = 0;
+  if (rangeEndDate && rangeDays && rangeDays > 1) {
+    const endMs = Date.parse(rangeEndDate + "T00:00:00Z");
+    const startMs = endMs - (rangeDays - 1) * 86400000;
+    let pRun = 0, pPrev = null;
+    evals.forEach((ev) => {
+      if (ev.ms < startMs || ev.ms > endMs) return;
+      if (ev.hit) {
+        pRun = pPrev !== null && Math.round((ev.ms - pPrev) / 86400000) === 1 ? pRun + 1 : 1;
+        if (pRun > periodBest) periodBest = pRun;
+        pPrev = ev.ms;
+      } else {
+        pRun = 0;
+        pPrev = null;
+      }
+    });
+  }
+
+  // Current active streak (with today-in-progress grace rule)
   const todayStr = localDateStr(0);
   let idx = evals.length - 1;
   if (idx >= 0 && evals[idx].dStr === todayStr && !evals[idx].hit) idx--;
@@ -435,7 +476,7 @@ export function computeStreakForMetric(item) {
       }
     }
   }
-  return { current, best };
+  return { current, periodBest, allTimeBest };
 }
 
 /* --- GPS Capture --- */
@@ -523,7 +564,6 @@ export async function syncWithGitHub(onNeedSettings) {
   try {
     const pendingSet = new Set(state.pendingDates);
 
-    // 1. manual_tags.csv
     const remoteTags = await ghGet(config, "manual_tags.csv");
     const mergedTags = {};
     if (remoteTags.content.trim()) {
@@ -546,7 +586,6 @@ export async function syncWithGitHub(onNeedSettings) {
     state.tagsByDate = mergedTags;
     state.knownTags.sort();
 
-    // 2. manual_metrics.csv
     const remoteMetrics = await ghGet(config, "manual_metrics.csv");
     const mergedMetrics = {};
     if (remoteMetrics.content.trim()) {
@@ -572,7 +611,6 @@ export async function syncWithGitHub(onNeedSettings) {
     }
     state.metricsByDate = mergedMetrics;
 
-    // 3. daily_location.csv
     const remoteLoc = await ghGet(config, "daily_location.csv");
     const mergedLocs = {};
     if (remoteLoc.content.trim()) {
@@ -609,7 +647,6 @@ export async function syncWithGitHub(onNeedSettings) {
     state.locationsByDate = mergedLocs;
     state.pendingLocationDates = [];
 
-    // 4. ui_config.json
     const remoteUi = await ghGet(config, "ui_config.json");
     if (state.configPending) {
       const payload = JSON.stringify({
