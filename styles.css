@@ -594,3 +594,179 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
   align-items: center;
   scrollbar-width: thin;
 }
+/* Wave 2: Readiness/Vitals (#1-#7, #20), Sleep (#16-#19), Activity (#8-#11) */
+.brief-score {
+  margin-left: 6px; font-size: 12px; font-weight: 700; color: var(--accent);
+}
+.brief-expand-hint {
+  font-size: 10.5px; color: var(--muted); text-align: center; margin-top: 8px; opacity: 0.85;
+}
+.radar-banner {
+  font-size: 11.5px; padding: 7px 10px; border-radius: 10px; margin-bottom: 9px; line-height: 1.35;
+}
+.radar-banner.minor {
+  background: rgba(249, 115, 22, 0.14); border: 1px solid rgba(249, 115, 22, 0.55); color: #fed7aa;
+}
+.radar-banner.major {
+  background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.6); color: #fecaca;
+}
+.vital-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.vital-chip {
+  font-size: 10.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border); color: var(--muted);
+}
+.vital-chip.ok { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+.vital-chip.warn { border-color: rgba(249, 115, 22, 0.6); color: #fdba74; background: rgba(249, 115, 22, 0.12); }
+.vital-chip.bad { border-color: rgba(239, 68, 68, 0.65); color: #fca5a5; background: rgba(239, 68, 68, 0.14); }
+
+.strain-box {
+  background: rgba(15, 23, 42, 0.62); border: 1px solid rgba(51, 65, 85, 0.7);
+  border-radius: 10px; padding: 8px 10px;
+}
+.strain-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  font-size: 11px; color: var(--muted); margin-bottom: 7px; flex-wrap: wrap;
+}
+.strain-status { font-weight: 700; color: var(--text); }
+.strain-track {
+  position: relative; height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.18);
+}
+.strain-zone {
+  position: absolute; top: 0; bottom: 0; border-radius: 999px;
+  background: rgba(34, 197, 94, 0.45); border: 1px solid rgba(34, 197, 94, 0.75);
+}
+.strain-marker {
+  position: absolute; top: -3px; width: 6px; height: 14px; border-radius: 3px;
+  background: #ffffff; transform: translateX(-50%); box-shadow: 0 0 6px rgba(56, 189, 248, 0.9);
+}
+
+.contrib-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.contrib-top {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  font-size: 11.5px; color: var(--text); margin-bottom: 4px;
+}
+.contrib-lbl { font-size: 10.5px; font-weight: 700; }
+.tier-txt-green { color: var(--green); }
+.tier-txt-yellow { color: var(--orange); }
+.tier-txt-red { color: var(--red); }
+.contrib-bar-bg { height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); overflow: hidden; }
+.contrib-bar-fill { height: 100%; border-radius: 999px; }
+.contrib-bar-fill.tier-green { background: var(--green); }
+.contrib-bar-fill.tier-yellow { background: var(--orange); }
+.contrib-bar-fill.tier-red { background: var(--red); }
+
+/* Shared Wave 2 Domain Cards */
+.w2-card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+  padding: 13px 14px; margin-bottom: 12px;
+}
+.w2-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px;
+}
+.w2-title { font-size: 14px; font-weight: 700; color: var(--text); }
+.w2-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+/* Health Monitor Rows */
+.vital-list-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 0; border-bottom: 1px solid rgba(51, 65, 85, 0.55);
+}
+.vital-list-row:last-of-type { border-bottom: none; }
+.vital-status-tag {
+  font-size: 10px; font-weight: 700; padding: 3px 7px; border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16); color: var(--muted); white-space: nowrap;
+}
+.vital-status-tag.ok { background: rgba(34, 197, 94, 0.16); color: var(--green); }
+.vital-status-tag.warn { background: rgba(249, 115, 22, 0.18); color: var(--orange); }
+.vital-status-tag.bad { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+
+/* Stress Stacked Bars (#5) */
+.st-rest { background: #22c55e; }
+.st-low { background: #38bdf8; }
+.st-med { background: #f97316; }
+.st-high { background: #ef4444; }
+.st-empty { background: rgba(148, 163, 184, 0.14); }
+.stacked-bar-plot {
+  display: flex; align-items: stretch; gap: 4px; height: 84px; margin-top: 10px;
+}
+.stacked-bar-plot.dense { gap: 2px; }
+.stacked-col {
+  flex: 1; display: flex; flex-direction: column; border-radius: 4px; overflow: hidden;
+}
+.st-seg { width: 100%; }
+
+/* Body Battery Range (#6) */
+.bb-1d-track {
+  position: relative; height: 12px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); margin: 4px 0 6px;
+}
+.bb-1d-fill {
+  position: absolute; top: 0; bottom: 0; border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #22c55e);
+}
+.bb-range-plot {
+  position: relative; height: 96px; display: flex; align-items: stretch; gap: 4px; margin-top: 8px;
+}
+.bb-range-plot.dense { gap: 2px; }
+.bb-slot { flex: 1; position: relative; }
+.bb-pill {
+  position: absolute; left: 15%; right: 15%; border-radius: 999px; min-height: 5px;
+}
+.bb-pill.tier-green { background: var(--green); }
+.bb-pill.tier-yellow { background: var(--orange); }
+.bb-pill.tier-red { background: var(--red); }
+
+/* Sleep Debt Gauge (#16) & Stage Optimal Targets (#19) */
+.debt-track {
+  position: relative; height: 12px; border-radius: 999px; background: rgba(148, 163, 184, 0.16);
+}
+.debt-zero {
+  position: absolute; top: -3px; bottom: -3px; width: 2px; background: rgba(248, 250, 252, 0.75); z-index: 2;
+}
+.debt-fill { position: absolute; top: 1px; bottom: 1px; border-radius: 999px; }
+.debt-fill.tier-red { background: var(--red); }
+.debt-fill.tier-yellow { background: var(--orange); }
+.debt-fill.tier-green { background: var(--green); }
+.debt-fill.tier-gold { background: var(--green); border: 1.5px solid var(--gold); }
+.debt-labels {
+  display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 5px;
+}
+.stage-targets-grid { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.stage-t-track {
+  position: relative; height: 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.15);
+}
+.stage-t-opt {
+  position: absolute; top: -2px; bottom: -2px; border-radius: 4px;
+  background: rgba(248, 250, 252, 0.16); border: 1px dashed rgba(248, 250, 252, 0.45);
+}
+.stage-t-fill { height: 100%; border-radius: 999px; position: relative; z-index: 1; opacity: 0.9; }
+
+/* Activity Weekly Target (#11) & Bubble Training Log (#10) */
+.wk-target-bar {
+  height: 11px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); overflow: hidden;
+}
+.wk-target-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+.wk-target-fill.tier-red { background: var(--red); }
+.wk-target-fill.tier-yellow { background: var(--orange); }
+.wk-target-fill.tier-green { background: var(--green); }
+.wk-target-fill.tier-gold { background: var(--green); border: 1.5px solid var(--gold); }
+
+.bubble-row {
+  display: grid; grid-template-columns: 40px repeat(7, 1fr) 44px; align-items: center;
+  gap: 2px; padding: 4px 0; border-bottom: 1px solid rgba(51, 65, 85, 0.35);
+}
+.bubble-row:last-of-type { border-bottom: none; }
+.bubble-head {
+  font-size: 10px; font-weight: 700; color: var(--muted); text-align: center;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7); padding-bottom: 5px;
+}
+.bubble-wk-lbl { font-size: 10px; color: var(--muted); text-align: left; }
+.bubble-wk-tot { font-size: 10.5px; font-weight: 700; color: var(--text); text-align: right; white-space: nowrap; }
+.bubble-cell {
+  height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 6px;
+}
+.bubble-cell.is-sel { background: rgba(56, 189, 248, 0.16); box-shadow: inset 0 0 0 1px var(--accent); }
+.bubble-dot {
+  border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 800; color: #0f172a; box-shadow: 0 0 6px rgba(0, 0, 0, 0.35);
+}
+.bubble-empty { width: 5px; height: 5px; border-radius: 50%; background: rgba(148, 163, 184, 0.22); }

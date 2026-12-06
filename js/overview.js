@@ -6,11 +6,17 @@ import {
   shiftCurrentDate, setCurrentDate, markConfigPending
 } from "./state.js";
 import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
+import {
+  renderReadinessCard, renderVitalsModules, renderSleepModules, renderActivityModules
+} from "./modules.js";
 
 let drillCategory = null;
 let chartRange = 7;          // 1 | 7 | 30 | 90
 let drillViewMode = "chart"; // "chart" | "heatmap"
-let excludeToday = true;     // #28 exclude in-progress today from multi-day averages
+let excludeToday = true;
+let briefExpanded = false;
+let vitalsOverlayMetric = "hrv";
+let activityLoadMode = "auto";
 let drillQuery = "";
 let expandedKeys = new Set();
 let expandAllExtra = false;
@@ -144,90 +150,6 @@ function computeDailyGoalScore(catalog, day) {
   return { hit, total };
 }
 
-function renderMorningBrief(day, selDate, protInfo) {
-  const sleepScore = day.v.sleep_score;
-  const hrv = day.v.hrv;
-  const rhr = day.v.rhr;
-  const bb = day.v.body_battery_max;
-  if (sleepScore === undefined && hrv === undefined && rhr === undefined && bb === undefined) return "";
-
-  const hrvBase = getBaselineStats("hrv", selDate, 30);
-  const rhrBase = getBaselineStats("rhr", selDate, 30);
-  const sleepBase = getBaselineStats("sleep_score", selDate, 30);
-
-  const prev3 = getDateWindow(selDate, 4).slice(0, 3).map((w) => getMergedDay(w.date));
-  const recentMins = prev3.reduce((acc, d) => acc + (d.v.intensity_mins || 0), 0);
-
-  let score = 0;
-  const notes = [];
-  if (sleepScore !== undefined) {
-    if (sleepScore >= 80) score += 2;
-    else if (sleepScore >= 65) score += 1;
-    else { score -= 1; notes.push(`sleep score ${sleepScore}`); }
-  }
-  if (hrv !== undefined && hrvBase) {
-    if (hrv >= hrvBase.mean - hrvBase.std * 0.5) score += 1;
-    else { score -= 1; notes.push(`HRV below 30D avg (${Math.round(hrvBase.mean)} ms)`); }
-  }
-  if (rhr !== undefined && rhrBase) {
-    if (rhr <= rhrBase.mean + rhrBase.std * 0.5) score += 1;
-    else { score -= 1; notes.push(`RHR elevated (+${Math.round(rhr - rhrBase.mean)} bpm)`); }
-  }
-  if (bb !== undefined) {
-    if (bb >= 75) score += 1;
-    else if (bb < 55) { score -= 1; notes.push(`peak battery ${bb}`); }
-  }
-
-  let badgeText = "Steady Day", badgeCls = "steady";
-  if (protInfo.protected) { badgeText = `🛡️ ${protInfo.reason}`; badgeCls = "recover"; }
-  else if (score >= 4) { badgeText = "Push Day"; badgeCls = "push"; }
-  else if (score <= 0) { badgeText = "Recovery Focus"; badgeCls = "recover"; }
-
-  const fmtDiff = (val, base, unit) => {
-    if (val === undefined || !base) return "30D: —";
-    const diff = Math.round(val - base.mean);
-    return `${diff > 0 ? "+" : ""}${diff}${unit} vs avg`;
-  };
-
-  const summaryLine = protInfo.protected
-    ? `Streak protection active (${protInfo.reason}) — prioritize rest & recovery · 3D load: ${recentMins}m.`
-    : (notes.length
-        ? `Watch: ${notes.join(" · ")} · 3D active load: ${recentMins}m.`
-        : `Overnight metrics look solid · 3D active load: ${recentMins}m.`);
-
-  return `
-    <div class="brief-card">
-      <div class="brief-head">
-        <span class="brief-title">Morning Brief</span>
-        <span class="brief-badge ${badgeCls}">${badgeText}</span>
-      </div>
-      <div class="brief-grid">
-        <div class="brief-stat">
-          <div class="brief-k">Sleep</div>
-          <div class="brief-v">${sleepScore ?? "—"}</div>
-          <div class="brief-d">${fmtDiff(sleepScore, sleepBase, "")}</div>
-        </div>
-        <div class="brief-stat">
-          <div class="brief-k">HRV</div>
-          <div class="brief-v">${hrv !== undefined ? `${hrv}ms` : "—"}</div>
-          <div class="brief-d">${fmtDiff(hrv, hrvBase, "")}</div>
-        </div>
-        <div class="brief-stat">
-          <div class="brief-k">RHR</div>
-          <div class="brief-v">${rhr !== undefined ? `${rhr}` : "—"}</div>
-          <div class="brief-d">${fmtDiff(rhr, rhrBase, "")}</div>
-        </div>
-        <div class="brief-stat">
-          <div class="brief-k">Battery</div>
-          <div class="brief-v">${bb ?? "—"}</div>
-          <div class="brief-d">${day.v.sleep_hours ? `${day.v.sleep_hours}h slept` : "Peak"}</div>
-        </div>
-      </div>
-      <div class="brief-note">${summaryLine}</div>
-    </div>
-  `;
-}
-
 function renderEnergyAndMacrosRange(calcDays, rangeDays) {
   const days = calcDays.map((w) => w.data);
   const nutrDays = days.filter((d) => d.v.calories_in !== undefined && d.v.calories_in !== null);
@@ -306,18 +228,13 @@ function renderEnergyAndMacrosRange(calcDays, rangeDays) {
   return html;
 }
 
-function renderSleepStagesRange(calcDays) {
-  const sleepDays = calcDays.map((w) => w.data).filter((d) => d.v.sleep_hours > 0);
-  if (!sleepDays.length) return "";
-  const n = sleepDays.length;
-  const deep = sleepDays.reduce((s, d) => s + (d.v.deep_hours || 0), 0) / n;
-  const rem = sleepDays.reduce((s, d) => s + (d.v.rem_hours || 0), 0) / n;
-  const light = sleepDays.reduce((s, d) => s + (d.v.light_hours || 0), 0) / n;
-  const awake = sleepDays.reduce((s, d) => s + (d.v.awake_hours || 0), 0) / n;
+function renderSleepStagesCompact(day) {
+  if (!day.v.sleep_hours || day.v.sleep_hours <= 0) return "";
+  const deep = day.v.deep_hours || 0, rem = day.v.rem_hours || 0,
+        light = day.v.light_hours || 0, awake = day.v.awake_hours || 0;
   const tot = deep + rem + light + awake;
   if (tot <= 0) return "";
-
-  const r1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
+  const eff = day.v.sleep_efficiency !== undefined ? ` · ${day.v.sleep_efficiency}% eff.` : "";
   return `
     <div class="stages-bar">
       <div class="stage-deep" style="width:${(deep / tot * 100).toFixed(1)}%"></div>
@@ -326,10 +243,10 @@ function renderSleepStagesRange(calcDays) {
       <div class="stage-awake" style="width:${(awake / tot * 100).toFixed(1)}%"></div>
     </div>
     <div class="stages-legend">
-      <span><i class="legend-dot stage-deep"></i>Deep ${r1(deep)}h (${Math.round(deep / tot * 100)}%)</span>
-      <span><i class="legend-dot stage-rem"></i>REM ${r1(rem)}h (${Math.round(rem / tot * 100)}%)</span>
-      <span><i class="legend-dot stage-light"></i>Light ${r1(light)}h (${Math.round(light / tot * 100)}%)</span>
-      <span><i class="legend-dot stage-awake"></i>Awake ${r1(awake)}h</span>
+      <span><i class="legend-dot stage-deep"></i>Deep ${deep}h</span>
+      <span><i class="legend-dot stage-rem"></i>REM ${rem}h</span>
+      <span><i class="legend-dot stage-light"></i>Light ${light}h</span>
+      <span><i class="legend-dot stage-awake"></i>Awake ${awake}h${eff}</span>
     </div>
   `;
 }
@@ -416,7 +333,7 @@ function renderSummaryView(container, day, selDate) {
         return `<span class="workout-chip">🏅 ${bits.join(" · ")}</span>`;
       }).join("")}</div>`;
     } else if (cat.key === "sleep") {
-      extraHtml = renderSleepStagesRange([{ date: selDate, data: day }]);
+      extraHtml = renderSleepStagesCompact(day);
     } else if (cat.key === "food_drink") {
       extraHtml = renderEnergyAndMacrosRange([{ date: selDate, data: day }], 1);
     }
@@ -453,7 +370,7 @@ function renderSummaryView(container, day, selDate) {
       </div>
       <button class="organize-btn" id="openGoalsBtn">🎯 Goals & Layout</button>
     </div>
-    ${renderMorningBrief(day, selDate, protInfo)}
+    ${renderReadinessCard(day, selDate, protInfo, briefExpanded)}
     <div class="hero-rings">${heroHtml}</div>
     <div class="tier-legend">
       <span><i class="tier-swatch swatch-red"></i>Short</span>
@@ -467,6 +384,9 @@ function renderSummaryView(container, day, selDate) {
   bindDateHeader();
   document.getElementById("openGoalsBtn").onclick = () => openGoalsModal("all", "");
   document.getElementById("toggleProtectBtn").onclick = () => toggleProtectedDate(selDate);
+  const briefEl = document.getElementById("readinessBriefCard");
+  if (briefEl) briefEl.onclick = () => { briefExpanded = !briefExpanded; renderOverviewTab(); };
+
   container.querySelectorAll("[data-drill]").forEach((el) => {
     el.onclick = () => {
       drillCategory = el.dataset.drill;
@@ -480,7 +400,7 @@ function renderSummaryView(container, day, selDate) {
   });
 }
 
-/* --- Chart Renderers (with #38 Tap-to-Jump) --- */
+/* --- Chart Renderers --- */
 function renderLineChartSvg(item, windowDays, selDate, gObj, baseStats) {
   const W = 340, H = 112, padL = 34, padR = 8, padT = 10, padB = 20;
   const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -797,69 +717,6 @@ function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omitt
   };
 }
 
-function renderWorkoutsDrillCard(calcDays, selDate, rangeDays) {
-  const list = [];
-  for (let i = calcDays.length - 1; i >= 0; i--) {
-    const w = calcDays[i];
-    (w.data.activities || []).forEach((a) => list.push({ ...a, date: w.date }));
-  }
-
-  if (!list.length) {
-    if (rangeDays === 1) {
-      return `
-        <div class="workout-card">
-          <div class="cat-title">Workouts on ${formatShortDate(selDate)}</div>
-          <div class="empty-hint" style="margin-top:4px;">No workouts recorded on this day.</div>
-        </div>
-      `;
-    }
-    return "";
-  }
-
-  const totMins = Math.round(list.reduce((s, a) => s + (a.duration_min || 0), 0));
-  const totKm = Math.round(list.reduce((s, a) => s + (a.distance_km || 0), 0) * 10) / 10;
-  const hrs = Math.floor(totMins / 60);
-  const minsRem = totMins % 60;
-  const durStr = hrs > 0 ? `${hrs}h ${minsRem}m` : `${totMins}m`;
-  const heading = rangeDays === 1 ? `Workouts · ${formatShortDate(selDate)}` : `Workouts (${rangeDays}D)`;
-  const totalsStr = `${list.length} total${totMins > 0 ? ` · ${durStr}` : ""}${totKm > 0 ? ` · ${totKm} km` : ""}`;
-
-  const visible = list.slice(0, 6);
-  const rows = visible.map((a) => {
-    const rightBits = [];
-    if (a.duration_min) rightBits.push(`${Math.round(a.duration_min)} min`);
-    if (a.distance_km) rightBits.push(`${a.distance_km} km`);
-    const subBits = [formatShortDate(a.date)];
-    if (a.elev_m) subBits.push(`↗ ${a.elev_m}m`);
-    if (a.calories) subBits.push(`${a.calories} kcal`);
-    if (a.avg_hr) subBits.push(`${a.avg_hr} bpm`);
-    return `
-      <div class="workout-item clickable" data-jump-date="${a.date}">
-        <div>
-          <div class="workout-name">🏅 ${a.name}</div>
-          <div class="workout-sub">${subBits.join(" · ")}</div>
-        </div>
-        <div class="workout-stats">${rightBits.join(" · ") || "Logged"}</div>
-      </div>
-    `;
-  }).join("");
-
-  const moreNote = list.length > visible.length
-    ? `<div class="empty-hint" style="margin-top:8px;">Showing latest ${visible.length} of ${list.length} workouts.</div>`
-    : "";
-
-  return `
-    <div class="workout-card">
-      <div class="workout-head">
-        <div class="cat-title">${heading}</div>
-        <div class="workout-totals">${totalsStr}</div>
-      </div>
-      ${rows}
-      ${moreNote}
-    </div>
-  `;
-}
-
 function renderOneDCardHtml(item, selDay, selDate) {
   const val = selDay.v[item.key];
   const baseStats = getBaselineStats(item.key, selDate, 30);
@@ -898,6 +755,7 @@ function renderDrillDownView(container, catKey, selDate) {
   const allItems = getCatalog().filter((c) => c.category === catKey);
   const todayStr = localDateStr(0);
   const omittingToday = chartRange > 1 && excludeToday && selDate === todayStr;
+  const protInfo = isDateProtected(selDate);
 
   const windowDays = getDateWindow(selDate, chartRange).map((w) => ({ ...w, data: getMergedDay(w.date) }));
   const calcDays = omittingToday
@@ -921,16 +779,18 @@ function renderDrillDownView(container, catKey, selDate) {
     else others.push(item);
   });
 
+  // Wave 2 Domain Modules
   const rangeSuffix = omittingToday ? `${chartRange}D · excl. today` : `${chartRange}D`;
   let topExtras = "";
   if (catKey === "activity") {
-    topExtras = renderWorkoutsDrillCard(calcDays, selDate, chartRange);
+    topExtras = renderActivityModules(windowDays, calcDays, selDate, chartRange, activityLoadMode);
+  } else if (catKey === "sleep") {
+    topExtras = renderSleepModules(windowDays, calcDays, selDate, chartRange);
+  } else if (catKey === "vitals") {
+    topExtras = renderVitalsModules(windowDays, calcDays, selDate, chartRange, protInfo, vitalsOverlayMetric);
   } else if (catKey === "food_drink") {
     const em = renderEnergyAndMacrosRange(calcDays, chartRange);
     if (em) topExtras = `<div class="workout-card"><div class="cat-title">Energy Balance & Macros (${rangeSuffix})</div>${em}</div>`;
-  } else if (catKey === "sleep") {
-    const ss = renderSleepStagesRange(calcDays);
-    if (ss) topExtras = `<div class="workout-card"><div class="cat-title">Sleep Stages (${chartRange === 1 ? formatShortDate(selDate) : `${rangeSuffix} Avg`})</div>${ss}</div>`;
   }
 
   let featuredHtml = "";
@@ -1042,8 +902,17 @@ function renderDrillDownView(container, catKey, selDate) {
     btn.onclick = () => {
       chartRange = Number(btn.dataset.range);
       if (chartRange === 1) drillViewMode = "chart";
+      activityLoadMode = "auto";
       renderOverviewTab();
     };
+  });
+
+  // Wave 2 interactive toggles (HRV/RHR overlay + Path/PMC toggle)
+  container.querySelectorAll("[data-overlay-metric]").forEach((btn) => {
+    btn.onclick = () => { vitalsOverlayMetric = btn.dataset.overlayMetric; renderOverviewTab(); };
+  });
+  container.querySelectorAll("[data-load-mode]").forEach((btn) => {
+    btn.onclick = () => { activityLoadMode = btn.dataset.loadMode; renderOverviewTab(); };
   });
 
   const exclBtn = document.getElementById("toggleExclTodayBtn");
@@ -1091,7 +960,7 @@ function renderDrillDownView(container, catKey, selDate) {
   });
 }
 
-/* --- Goals & Layout Settings Modal (#39) --- */
+/* --- Goals & Layout Settings Modal --- */
 function renderGoalsModalList() {
   const tabsEl = document.getElementById("goalsCatTabs");
   const listEl = document.getElementById("goalsFormList");
