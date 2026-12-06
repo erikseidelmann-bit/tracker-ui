@@ -16,24 +16,6 @@ export const DEFAULT_TAGS = [
 export const DEFAULT_CATEGORIES = ["Body", "Mind", "Habits", "Social", "Uncategorized"];
 export const LOC_PRIORITY = { manual: 4, pwa_gps: 3, garmin_gps: 2 };
 
-export const DEFAULT_GOALS = {
-  steps: { label: "Steps", unit: "", goal: 10000, mode: "target", category: "activity", dynKey: "steps_goal" },
-  intensity_mins: { label: "Active Mins", unit: "m", goal: 30, mode: "target", category: "activity" },
-  floors: { label: "Floors", unit: "", goal: 10, mode: "target", category: "activity", dynKey: "floors_goal" },
-  active_kcal: { label: "Active Burn", unit: "kcal", goal: 600, mode: "target", category: "activity" },
-  sleep_hours: { label: "Time Asleep", unit: "h", goal: 7.5, mode: "target", category: "sleep", dynKey: "sleep_hours_goal" },
-  in_bed_hours: { label: "Time in Bed", unit: "h", goal: 8.0, mode: "target", category: "sleep" },
-  sleep_score: { label: "Sleep Score", unit: "", goal: 80, mode: "target", category: "sleep" },
-  water_l: { label: "Water", unit: "L", goal: 2.5, mode: "target", category: "food_drink" },
-  calories_in: { label: "Calories In", unit: "kcal", goal: 2600, mode: "target", category: "food_drink" },
-  protein_g: { label: "Protein", unit: "g", goal: 150, mode: "target", category: "food_drink" },
-  fiber_g: { label: "Fiber", unit: "g", goal: 30, mode: "target", category: "food_drink" },
-  coffees: { label: "Coffees", unit: "", goal: 3, mode: "limit", category: "food_drink" },
-  alcohol: { label: "Alcohol", unit: "", goal: 2, mode: "limit", category: "food_drink" },
-  body_battery_max: { label: "Peak Battery", unit: "", goal: 80, mode: "target", category: "vitals" },
-  stress_avg: { label: "Avg Stress", unit: "", goal: 35, mode: "limit", category: "vitals" }
-};
-
 export function localDateStr(offsetDays = 0) {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
@@ -93,6 +75,7 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   categories: [...DEFAULT_CATEGORIES],
   tagCategories: {},
   goals: {},
+  mainMetrics: {},
   metricsByDate: {},
   tagsByDate: {},
   locationsByDate: {},
@@ -161,6 +144,7 @@ export function normalizeConfig() {
   });
 
   if (!state.goals || typeof state.goals !== "object") state.goals = {};
+  if (!state.mainMetrics || typeof state.mainMetrics !== "object") state.mainMetrics = {};
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
   if (!Array.isArray(state.pendingDates)) state.pendingDates = [];
@@ -199,75 +183,149 @@ export function setCurrentDate(dateStr) {
   notify();
 }
 
-/* --- Goal & Streak Evaluators (Client-Side, Live with Local Edits) --- */
+/* --- Dynamic Catalog, Goal & Streak Engine --- */
+export function getCatalog() {
+  const base = (state.dashboardData && Array.isArray(state.dashboardData.catalog))
+    ? [...state.dashboardData.catalog]
+    : [];
+  const seen = new Set(base.map((c) => c.key));
+
+  // Ensure any newly created local metrics/tags are immediately visible even before cloud rebuild
+  const coreManual = { water: "water_l", coffees: "coffees", alcoholic_drinks: "alcohol", mood: "mood", energy_level: "energy" };
+  state.knownMetrics.forEach((m) => {
+    const key = coreManual[m] || `manual_${m}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      base.push({ key, label: m.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), unit: "", category: "mind_env", default_main: false, default_dir: "gte" });
+    }
+  });
+  state.knownTags.forEach((t) => {
+    const key = `tag_${t}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      base.push({ key, label: t.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), unit: "", category: "habits", default_main: false, default_dir: "gte", is_binary: true });
+    }
+  });
+  return base;
+}
+
+export function getCatalogMap() {
+  const map = {};
+  getCatalog().forEach((c) => { map[c.key] = c; });
+  return map;
+}
+
+export function isMetricOnMain(item) {
+  if (state.mainMetrics && typeof state.mainMetrics[item.key] === "boolean") {
+    return state.mainMetrics[item.key];
+  }
+  return Boolean(item.default_main);
+}
+
 export function getMergedDay(dateStr) {
-  const days = (state.dashboardData && state.dashboardData.days) || [];
-  const base = days.find((d) => d.date === dateStr) || {
-    date: dateStr, activity: {}, sleep: {}, food_drink: {}, vitals: {}, mind_env: {}
-  };
-  const copy = {
-    date: dateStr,
-    activity: { ...(base.activity || {}) },
-    sleep: { ...(base.sleep || {}) },
-    food_drink: { ...(base.food_drink || {}) },
-    vitals: { ...(base.vitals || {}) },
-    mind_env: { ...(base.mind_env || {}) }
-  };
-  // Blend local Log entries so rings update instantly (even offline)
+  const days = (state.dashboardData && Array.isArray(state.dashboardData.days)) ? state.dashboardData.days : [];
+  const raw = days.find((d) => d.date === dateStr);
+  const v = raw && raw.v ? { ...raw.v } : {};
+  const meta = raw && raw.meta ? { ...raw.meta } : {};
+
+  // Blend local Log metrics live (works offline)
   const localM = state.metricsByDate[dateStr];
   if (localM) {
-    if (localM.water !== undefined) copy.food_drink.water_l = localM.water;
-    if (localM.coffees !== undefined) copy.food_drink.coffees = localM.coffees;
-    if (localM.alcoholic_drinks !== undefined) copy.food_drink.alcohol = localM.alcoholic_drinks;
-    if (localM.mood !== undefined) copy.mind_env.mood = localM.mood;
-    if (localM.energy_level !== undefined) copy.mind_env.energy = localM.energy_level;
+    Object.entries(localM).forEach(([m, val]) => {
+      if (val === "" || val === null || val === undefined) return;
+      if (m === "water") v.water_l = Number(val);
+      else if (m === "coffees") v.coffees = Number(val);
+      else if (m === "alcoholic_drinks") v.alcohol = Number(val);
+      else if (m === "mood") v.mood = Number(val);
+      else if (m === "energy_level") v.energy = Number(val);
+      else v[`manual_${m}`] = Number(val);
+    });
   }
+
+  // Blend local Log tags live
+  const localTags = state.tagsByDate[dateStr];
+  if (Array.isArray(localTags) && localTags.length > 0) {
+    const set = new Set(localTags);
+    state.knownTags.forEach((t) => { v[`tag_${t}`] = set.has(t) ? 1 : 0; });
+  }
+
   const wx = state.weatherByDate[dateStr];
-  if (wx && wx.city && !copy.mind_env.city) copy.mind_env.city = wx.city;
-  return copy;
+  if (wx && wx.city && !meta.city) meta.city = wx.city;
+
+  return { date: dateStr, v, meta };
 }
 
-export function getEffectiveGoal(key, dayObj) {
-  const def = DEFAULT_GOALS[key];
-  if (!def) return null;
-  const custom = state.goals && state.goals[key];
-  if (custom !== undefined && custom !== null && Number(custom) > 0) return Number(custom);
-  if (def.dynKey && dayObj && dayObj[def.category] && dayObj[def.category][def.dynKey] > 0) {
-    return Number(dayObj[def.category][def.dynKey]);
+export function getEffectiveGoalObj(item, dayObj) {
+  if (!item) return { value: null, dir: "gte", isCustom: false };
+  const rawCustom = state.goals ? state.goals[item.key] : undefined;
+  let customVal = null;
+  let customDir = null;
+
+  if (typeof rawCustom === "number" && !isNaN(rawCustom)) {
+    customVal = rawCustom;
+  } else if (rawCustom && typeof rawCustom === "object") {
+    if (rawCustom.value !== null && rawCustom.value !== undefined && rawCustom.value !== "" && !isNaN(Number(rawCustom.value))) {
+      customVal = Number(rawCustom.value);
+    }
+    if (rawCustom.dir === "gte" || rawCustom.dir === "lte") {
+      customDir = rawCustom.dir;
+    }
   }
-  return def.goal;
+
+  const dir = customDir || item.default_dir || "gte";
+  if (customVal !== null && (dir === "lte" ? customVal >= 0 : customVal > 0)) {
+    return { value: customVal, dir, isCustom: true };
+  }
+  if (item.dyn_key && dayObj && dayObj.meta && dayObj.meta[item.dyn_key] > 0) {
+    return { value: Number(dayObj.meta[item.dyn_key]), dir, isCustom: false };
+  }
+  if (item.default_goal !== undefined && item.default_goal !== null) {
+    return { value: Number(item.default_goal), dir, isCustom: false };
+  }
+  return { value: null, dir, isCustom: false };
 }
 
-export function evaluateGoal(val, goal, mode = "target", metricKey = "") {
+export function evaluateGoal(val, goalVal, dir = "gte", metricKey = "") {
   if (val === null || val === undefined || val === "" || isNaN(Number(val))) {
     return { tier: "none", pct: 0, ratio: 0, hit: null };
   }
-  const v = Number(val);
-  if (!goal || goal <= 0) return { tier: "green", pct: 1, ratio: 1, hit: true };
-
-  if (mode === "limit") {
-    const ratio = v / goal;
-    const isOptimal = metricKey === "stress_avg" ? ratio <= 0.7 : v === 0;
-    if (isOptimal) return { tier: "rainbow", pct: 1, ratio, hit: true };
-    if (v <= goal) return { tier: "green", pct: 1, ratio, hit: true };
-    if (v <= goal * 1.5) return { tier: "yellow", pct: 0.72, ratio, hit: false };
-    return { tier: "red", pct: 0.38, ratio, hit: false };
+  if (goalVal === null || goalVal === undefined || isNaN(Number(goalVal))) {
+    return { tier: "info", pct: 1, ratio: 1, hit: null };
   }
 
-  const ratio = v / goal;
+  const v = Number(val);
+  const g = Number(goalVal);
+
+  if (dir === "lte") {
+    if (g <= 0) {
+      return v <= 0
+        ? { tier: "gold", pct: 1, ratio: 0, hit: true }
+        : { tier: "red", pct: 0.35, ratio: 2, hit: false };
+    }
+    const ratio = v / g;
+    const isCrushed = metricKey === "stress_avg" ? ratio <= 0.7 : (v === 0 || ratio <= 0.5);
+    if (isCrushed) return { tier: "gold", pct: 1, ratio, hit: true };
+    if (v <= g) return { tier: "green", pct: 1, ratio, hit: true };
+    if (v <= g * 1.5) return { tier: "yellow", pct: 0.72, ratio, hit: false };
+    return { tier: "red", pct: 0.35, ratio, hit: false };
+  }
+
+  // dir === "gte"
+  if (g <= 0) return { tier: "green", pct: 1, ratio: 1, hit: true };
+  const ratio = v / g;
   const pct = Math.max(0, Math.min(1, ratio));
-  if (ratio >= 1.25) return { tier: "rainbow", pct: 1, ratio, hit: true };
+  if (ratio >= 1.25) return { tier: "gold", pct: 1, ratio, hit: true };
   if (ratio >= 1.0) return { tier: "green", pct: 1, ratio, hit: true };
   if (ratio >= 0.6) return { tier: "yellow", pct, ratio, hit: false };
   return { tier: "red", pct, ratio, hit: false };
 }
 
-export function computeStreakForMetric(key) {
-  const def = DEFAULT_GOALS[key];
-  if (!def) return { current: 0, best: 0 };
-  const rawDays = (state.dashboardData && state.dashboardData.days) || [];
+export function computeStreakForMetric(item) {
+  if (!item) return { current: 0, best: 0 };
+  const rawDays = (state.dashboardData && Array.isArray(state.dashboardData.days)) ? state.dashboardData.days : [];
   const dateSet = new Set(rawDays.map((d) => d.date));
   Object.keys(state.metricsByDate).forEach((d) => dateSet.add(d));
+  Object.keys(state.tagsByDate).forEach((d) => dateSet.add(d));
   const dates = Array.from(dateSet).sort();
 
   const evals = [];
@@ -275,9 +333,9 @@ export function computeStreakForMetric(key) {
 
   dates.forEach((dStr) => {
     const day = getMergedDay(dStr);
-    const val = day[def.category] ? day[def.category][key] : null;
-    const goal = getEffectiveGoal(key, day);
-    const res = evaluateGoal(val, goal, def.mode, key);
+    const val = day.v[item.key];
+    const gObj = getEffectiveGoalObj(item, day);
+    const res = evaluateGoal(val, gObj.value, gObj.dir, item.key);
     if (res.hit === null) return;
 
     const ms = Date.parse(dStr + "T00:00:00Z");
@@ -292,7 +350,6 @@ export function computeStreakForMetric(key) {
     }
   });
 
-  // Current streak: allow an in-progress today grace period so morning/midday doesn't reset yesterday's streak
   const todayStr = localDateStr(0);
   let idx = evals.length - 1;
   if (idx >= 0 && evals[idx].dStr === todayStr && !evals[idx].hit) idx--;
@@ -486,7 +543,7 @@ export async function syncWithGitHub(onNeedSettings) {
     state.locationsByDate = mergedLocs;
     state.pendingLocationDates = [];
 
-    // 4. ui_config.json (categories, metrics, goals)
+    // 4. ui_config.json (categories, metrics, goals, mainMetrics)
     const remoteUi = await ghGet(config, "ui_config.json");
     if (state.configPending) {
       const payload = JSON.stringify({
@@ -494,7 +551,8 @@ export async function syncWithGitHub(onNeedSettings) {
         tagCategories: state.tagCategories,
         knownMetrics: state.knownMetrics,
         metricConfig: state.metricConfig,
-        goals: state.goals
+        goals: state.goals,
+        mainMetrics: state.mainMetrics
       }, null, 2) + "\n";
       await ghPut(config, "ui_config.json", payload, remoteUi.sha, "Update ui_config.json from tracker UI");
       state.configPending = false;
@@ -511,6 +569,7 @@ export async function syncWithGitHub(onNeedSettings) {
           state.metricConfig = { ...DEFAULT_METRIC_CONFIG, ...parsed.metricConfig };
         }
         if (parsed.goals && typeof parsed.goals === "object") state.goals = parsed.goals;
+        if (parsed.mainMetrics && typeof parsed.mainMetrics === "object") state.mainMetrics = parsed.mainMetrics;
       } catch (_) {}
     }
 

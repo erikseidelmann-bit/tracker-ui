@@ -9,15 +9,14 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Shared SVG Rainbow Gradient for Crushed-Goal Rings -->
+  <!-- Shared Metallic Gold SVG Gradient for Crushed-Goal Rings -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
-      <linearGradient id="rainbowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#f43f5e" />
-        <stop offset="25%" stop-color="#f59e0b" />
-        <stop offset="50%" stop-color="#22c55e" />
-        <stop offset="75%" stop-color="#38bdf8" />
-        <stop offset="100%" stop-color="#a855f7" />
+      <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#fef9c3" />
+        <stop offset="30%" stop-color="#facc15" />
+        <stop offset="68%" stop-color="#eab308" />
+        <stop offset="100%" stop-color="#ca8a04" />
       </linearGradient>
     </defs>
   </svg>
@@ -146,15 +145,19 @@
     </div>
   </div>
 
-  <!-- Goals Modal -->
+  <!-- Goals & Display Modal -->
   <div class="modal" id="goalsModal">
     <div class="modal-card">
-      <h3 style="margin:0 0 4px;">Daily Goals</h3>
-      <div class="source-sub" style="margin-bottom:10px;">Leave blank to use Garmin's automatic daily target or default.</div>
-      <div id="goalsFormList"></div>
+      <h3 style="margin:0 0 4px;">Goals & Main Display</h3>
+      <div class="source-sub" style="margin-bottom:10px;">
+        Toggle <b>Main</b> to pin onto the Overview card, tap <b>≥ / ≤</b> for direction, and enter a target (blank = default/none).
+      </div>
+      <input type="text" id="goalsSearch" placeholder="Search metrics (e.g. Iron, Calcium, Steps)..." style="margin-bottom:8px;" />
+      <div class="pill-tabs" id="goalsCatTabs"></div>
+      <div class="modal-scroll" id="goalsFormList"></div>
       <div class="modal-actions">
         <button style="background:#334155;color:#fff;" id="closeGoals">Cancel</button>
-        <button style="background:#38bdf8;color:#0f172a;" id="saveGoals">Save Goals</button>
+        <button style="background:#38bdf8;color:#0f172a;" id="saveGoals">Save & Sync Later</button>
       </div>
     </div>
   </div>
@@ -232,7 +235,6 @@
       window.scrollTo(0, 0);
     }
 
-    // Settings modal
     const settingsModal = document.getElementById("settingsModal");
     function openSettings() {
       document.getElementById("cfgOwner").value = config.owner;
@@ -268,7 +270,6 @@
       btn.onclick = () => switchTab(btn.dataset.tab);
     });
 
-    // Auto-advance past midnight when resuming from background (great for multi-day backcountry trips)
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
       const nowToday = localDateStr(0);
