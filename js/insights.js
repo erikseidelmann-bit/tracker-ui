@@ -11,7 +11,7 @@ import {
 } from "./insights_deep.js";
 
 let activeSubTab = "overview";  // "overview" | "deep" | "ml" | "experiments"
-let recapRange = "7d";
+let briefRange = "7d";          // "1d" | "7d" | "30d" | "90d"
 let corrTab = "active";
 let corrFilter = "all";
 let dowMetric = "steps";
@@ -96,8 +96,134 @@ function computeSpearmanJS(xs, ys) {
   return { r: num / Math.sqrt(dx * dy), n };
 }
 
+/* --- Unified Brief Header (1D | 7D | 30D | 90D) --- */
+function renderBriefRangeBar(ins) {
+  const labelMap = { "1d": "Daily Check-In", "7d": "Weekly Report", "30d": "Monthly Deep Dive", "90d": "Quarterly Executive Dive" };
+  return `
+    <div class="brief-range-bar">
+      <div>
+        <div class="w2-title" style="font-size:13.5px;">${labelMap[briefRange]}</div>
+        <div class="source-sub">Updated ${formatRelativeTime(ins.generated_at)}</div>
+      </div>
+      <div class="range-toggle">
+        <button class="range-btn ${briefRange === "1d" ? "active" : ""}" data-brief-range="1d">1D</button>
+        <button class="range-btn ${briefRange === "7d" ? "active" : ""}" data-brief-range="7d">7D</button>
+        <button class="range-btn ${briefRange === "30d" ? "active" : ""}" data-brief-range="30d">30D</button>
+        <button class="range-btn ${briefRange === "90d" ? "active" : ""}" data-brief-range="90d">90D</button>
+      </div>
+    </div>
+  `;
+}
+
+/* --- Tiered AI / Verified Health Report Card (1D / 7D / 30D / 90D) --- */
+function renderHealthReportCard(ins) {
+  const rep = (ins.reports && ins.reports[briefRange]) || null;
+  if (!rep) {
+    // Fallback to legacy v2 briefing if user hasn't synced v3 yet
+    const b = ins.briefing;
+    if (!b) return "";
+    const points = (b.focus_points || []).map((p) => `<li>${p}</li>`).join("");
+    return `
+      <div class="brief-card" style="margin-bottom:12px;">
+        <div class="brief-head">
+          <span class="brief-title">${b.headline || "Weekly Briefing"}</span>
+          <span class="brief-badge steady">📊 Data Summary</span>
+        </div>
+        <div style="font-size:13px; color:var(--text); line-height:1.45;">${b.summary}</div>
+        ${points ? `<ul class="ins-focus-list">${points}</ul>` : ""}
+      </div>
+    `;
+  }
+
+  const isAI = rep.source === "ai";
+  const badgeTxt = isAI ? `✨ AI · ${briefRange.toUpperCase()}` : `📊 Data Summary · ${briefRange.toUpperCase()}`;
+
+  const urgentHtml = (rep.urgent_alerts && rep.urgent_alerts.length)
+    ? `<div class="ai-urgent-box">
+         <div class="ai-urgent-head">🚨 Needs Attention Now</div>
+         ${rep.urgent_alerts.map((u) => `<div class="ai-urgent-item"><b>${u.title}:</b> ${u.detail}</div>`).join("")}
+       </div>`
+    : "";
+
+  const summaryParas = String(rep.executive_summary || "")
+    .split(/\n+/)
+    .filter((p) => p.trim())
+    .map((p) => `<p class="ai-summary-p">${p.trim()}</p>`)
+    .join("");
+
+  const secsHtml = (rep.sections || []).map((s) => `
+    <div class="ai-report-sec">
+      <div class="ai-sec-title"><span>${s.icon || "•"}</span><span>${s.title}</span></div>
+      ${s.body ? `<div class="ai-sec-body">${s.body}</div>` : ""}
+      ${(s.bullets && s.bullets.length) ? `<ul class="ins-focus-list">${s.bullets.map((b) => `<li>${b}</li>`).join("")}</ul>` : ""}
+    </div>
+  `).join("");
+
+  const aiHint = !isAI
+    ? `<div class="line-legend" style="margin-top:10px;"><span>Add <code>GEMINI_API_KEY</code> to GitHub Actions secrets to unlock AI deep-dive narratives.</span></div>`
+    : `<div class="line-legend" style="margin-top:10px;"><span>Grounded in your stats · ${rep.model || "Gemini"}</span><span>${formatRelativeTime(rep.generated_at)}</span></div>`;
+
+  return `
+    <div class="brief-card ai-report-card" style="margin-bottom:12px;">
+      <div class="brief-head">
+        <span class="brief-title">${rep.headline}</span>
+        <span class="brief-badge ${isAI ? "push" : "steady"}">${badgeTxt}</span>
+      </div>
+      ${urgentHtml}
+      <div class="ai-summary-wrap">${summaryParas}</div>
+      ${secsHtml}
+      ${aiHint}
+    </div>
+  `;
+}
+
+/* --- 7-Day Weather & Vitals Exercise Planner (Rendered on 1D Brief) --- */
+function renderExercisePlannerCard(ins) {
+  const pl = ins.exercise_planner;
+  if (!pl || !pl.days || !pl.days.length) return "";
+
+  const isAI = pl.source === "ai";
+  const rd = pl.readiness || {};
+
+  const rows = pl.days.map((d) => {
+    const rainTxt = d.precip_mm >= 0.5 || d.precip_prob >= 25
+      ? `${d.precip_prob}% (${d.precip_mm}mm)`
+      : `${d.sunshine_h}h sun`;
+    return `
+      <div class="wx-plan-row tier-${d.tier}">
+        <div class="wx-plan-top">
+          <div class="wx-plan-day">
+            <span class="wx-plan-emo">${d.icon}</span>
+            <div>
+              <div class="source-name">${d.day_label} <span class="source-sub" style="font-weight:500;">${formatShortDate(d.date)}</span></div>
+              <div class="source-sub">${Math.round(d.temp_min_c)}–${Math.round(d.temp_max_c)}°C · ${d.condition} · ${rainTxt}</div>
+            </div>
+          </div>
+          <span class="wx-plan-tag tier-${d.tier}">${d.tag}</span>
+        </div>
+        <div class="wx-plan-rec">${d.recommendation}</div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="w2-card">
+      <div class="w2-head">
+        <div>
+          <div class="w2-title">🌤️ 7-Day Weather & Exercise Planner</div>
+          <div class="w2-sub">${pl.city} · Readiness ${rd.readiness_score ?? "—"}/100 · Form ${rd.pmc_form >= 0 ? "+" : ""}${rd.pmc_form ?? "—"}</div>
+        </div>
+        <span class="brief-badge ${isAI ? "push" : "steady"}">${isAI ? "✨ AI Plan" : "Forecast"}</span>
+      </div>
+      <div class="wx-plan-summary">${pl.summary}</div>
+      <div class="wx-plan-list">${rows}</div>
+    </div>
+  `;
+}
+
+/* --- Recap Stats Card (1D / 7D / 30D / 90D) --- */
 function renderRecapCard(ins) {
-  const rec = ins.recaps && ins.recaps[recapRange];
+  const rec = ins.recaps && ins.recaps[briefRange];
   if (!rec) return "";
   const wo = rec.workouts || {};
   const hrs = Math.floor((wo.total_mins || 0) / 60), mins = (wo.total_mins || 0) % 60;
@@ -111,46 +237,30 @@ function renderRecapCard(ins) {
     return `<div class="ins-stat-tile"><div class="density-k">${s.label}</div><div class="ins-stat-v">${fmtVal(s.current, s.unit)}</div><div>${deltaHtml}</div></div>`;
   }).join("");
 
+  const titleMap = { "1d": "Daily Snapshot", "7d": "Weekly Recap", "30d": "Monthly Recap", "90d": "Quarterly Recap" };
+  const dateSub = rec.start_date === rec.end_date
+    ? `${formatShortDate(rec.end_date)} ${rec.compare_label || "vs. 30D avg"}`
+    : `${formatShortDate(rec.start_date)} – ${formatShortDate(rec.end_date)} ${rec.compare_label || ""}`;
+
   return `
     <div class="w2-card">
       <div class="w2-head">
         <div>
-          <div class="w2-title">📋 ${recapRange === "7d" ? "Weekly" : "Monthly"} Recap</div>
-          <div class="w2-sub">${formatShortDate(rec.start_date)} – ${formatShortDate(rec.end_date)} vs. prior ${recapRange.toUpperCase()}</div>
+          <div class="w2-title">📋 ${titleMap[briefRange]}</div>
+          <div class="w2-sub">${dateSub}</div>
         </div>
-        <div class="range-toggle">
-          <button class="range-btn ${recapRange === "7d" ? "active" : ""}" data-recap-range="7d">7D</button>
-          <button class="range-btn ${recapRange === "30d" ? "active" : ""}" data-recap-range="30d">30D</button>
-        </div>
+        <span class="streak-pill">${rec.goal_hit_pct ?? "—"}% goals</span>
       </div>
       <div class="ins-recap-bar">
         <span>🎯 Goals: <b>${rec.goal_hit_pct ?? "—"}%</b>${hitDelta !== null ? ` (${hitDelta >= 0 ? "+" : ""}${hitDelta}%)` : ""}</span>
-        <span>🏅 <b>${wo.count || 0}</b> workouts (${durTxt}${wo.total_km ? ` · ${wo.total_km}km` : ""})</span>
+        <span>🏅 <b>${wo.count || 0}</b> workout${wo.count === 1 ? "" : "s"} (${durTxt}${wo.total_km ? ` · ${wo.total_km}km` : ""})</span>
       </div>
       <div class="ins-stat-grid">${statTiles}</div>
       ${rec.biggest_win ? `<div class="ins-callout win">🏆 <b>Win:</b> ${rec.biggest_win}</div>` : ""}
       ${rec.biggest_drop ? `<div class="ins-callout drop">📉 <b>Dip:</b> ${rec.biggest_drop}</div>` : ""}
       <div class="line-legend" style="margin-top:8px;">
         <span>📍 Cities: ${rec.cities && rec.cities.length ? rec.cities.join(", ") : "—"}</span>
-        <span>Updated ${formatRelativeTime(ins.generated_at)}</span>
       </div>
-    </div>
-  `;
-}
-
-function renderBriefingCard(ins) {
-  const b = ins.briefing;
-  if (!b) return "";
-  const isAI = b.source === "ai";
-  const points = (b.focus_points || []).map((p) => `<li>${p}</li>`).join("");
-  return `
-    <div class="brief-card" style="margin-bottom:12px;">
-      <div class="brief-head">
-        <span class="brief-title">${b.headline || "Weekly Briefing"}</span>
-        <span class="brief-badge ${isAI ? "push" : "steady"}">${isAI ? "✨ Verified AI" : "📊 Data Summary"}</span>
-      </div>
-      <div style="font-size:13px; color:var(--text); line-height:1.45;">${b.summary}</div>
-      ${points ? `<ul class="ins-focus-list">${points}</ul>` : ""}
     </div>
   `;
 }
@@ -488,25 +598,33 @@ export function renderInsightsTab() {
 
   const subNav = `
     <div class="ins-subnav">
-      <button class="ins-sub-btn ${activeSubTab === "overview" ? "active" : ""}" data-ins-tab="overview">📋 Brief</button>
-      <button class="ins-sub-btn ${activeSubTab === "deep" ? "active" : ""}" data-ins-tab="deep">🧠 Deep Stats</button>
-      <button class="ins-sub-btn ${activeSubTab === "ml" ? "active" : ""}" data-ins-tab="ml">🔮 ML & Sandbox</button>
-      <button class="ins-sub-btn ${activeSubTab === "experiments" ? "active" : ""}" data-ins-tab="experiments">🧪 Lab</button>
+      <button class="ins-sub-btn ${activeSubTab === "overview" ? "active" : ""}" data-ins-tab="overview">Brief</button>
+      <button class="ins-sub-btn ${activeSubTab === "deep" ? "active" : ""}" data-ins-tab="deep">Deep Stats</button>
+      <button class="ins-sub-btn ${activeSubTab === "ml" ? "active" : ""}" data-ins-tab="ml">ML & Sandbox</button>
+      <button class="ins-sub-btn ${activeSubTab === "experiments" ? "active" : ""}" data-ins-tab="experiments">Lab</button>
     </div>
   `;
 
   const syncPrompt = `
     <div class="w2-card" style="text-align:center; padding:20px 14px;">
       <div style="font-size:26px; margin-bottom:6px;">🔄</div>
-      <div class="source-name" style="margin-bottom:4px;">${hasAny ? "Wave 5 deep analytics ready" : "No insights cached yet"}</div>
-      <div class="source-sub">Run <code>python3 analyze.py</code> in <b>personal_tracker</b> and tap <b>Sync with GitHub</b> on the Log tab to load the full v2 deep-analytics engine.</div>
+      <div class="source-name" style="margin-bottom:4px;">${hasAny ? "Updated analytics ready" : "No insights cached yet"}</div>
+      <div class="source-sub">Run <code>python3 analyze.py</code> in <b>personal_tracker</b> and tap <b>Sync with GitHub</b> on the Log tab to pull the latest reports.</div>
     </div>
   `;
 
   let bodyHtml = "";
   if (activeSubTab === "overview") {
     bodyHtml = hasAny
-      ? [renderRecapCard(ins), renderBriefingCard(ins), renderWatchlistCard(ins), renderHomeVsTravelCard(ins), renderDayOfWeekCard(ins)].filter(Boolean).join("")
+      ? [
+          renderBriefRangeBar(ins),
+          renderHealthReportCard(ins),
+          briefRange === "1d" ? renderExercisePlannerCard(ins) : "",
+          renderRecapCard(ins),
+          renderWatchlistCard(ins),
+          briefRange !== "1d" ? renderHomeVsTravelCard(ins) : "",
+          briefRange !== "1d" ? renderDayOfWeekCard(ins) : ""
+        ].filter(Boolean).join("")
       : syncPrompt;
   } else if (activeSubTab === "deep") {
     bodyHtml = hasV2
@@ -534,12 +652,11 @@ export function renderInsightsTab() {
 
   container.innerHTML = subNav + bodyHtml;
 
-  // Bind navigation & Wave 4+5 controls
   container.querySelectorAll("[data-ins-tab]").forEach((b) => {
     b.onclick = () => { activeSubTab = b.dataset.insTab; renderInsightsTab(); window.scrollTo(0, 0); };
   });
-  container.querySelectorAll("[data-recap-range]").forEach((b) => {
-    b.onclick = () => { recapRange = b.dataset.recapRange; renderInsightsTab(); };
+  container.querySelectorAll("[data-brief-range]").forEach((b) => {
+    b.onclick = () => { briefRange = b.dataset.briefRange; renderInsightsTab(); };
   });
   container.querySelectorAll("[data-ctab]").forEach((b) => {
     b.onclick = () => { corrTab = b.dataset.ctab; renderInsightsTab(); };
@@ -574,7 +691,6 @@ export function renderInsightsTab() {
   const anatSel = document.getElementById("anatOutcomeSel");
   if (anatSel) anatSel.onchange = (e) => { anatOutcome = e.target.value; renderInsightsTab(); };
 
-  // Live What-If Forecaster sliders (smooth direct DOM update without full re-render)
   if (hasV2 && activeSubTab === "ml") {
     updateForecasterReadout(ins, fcSliders);
     container.querySelectorAll("[data-fc-key]").forEach((inp) => {

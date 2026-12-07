@@ -1008,3 +1008,73 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .px-cell.tier-green { background: rgba(34, 197, 94, 0.82); }
 .px-cell.tier-gold { background: var(--green); box-shadow: inset 0 0 0 1.8px var(--gold); }
 .px-cell.tier-info { background: rgba(56, 189, 248, 0.6); }
+
+/* Wave 5.5: Cohesive Sub-Nav Pills, Tiered AI Health Reports, and 7-Day Weather Exercise Planner */
+.ins-subnav {
+  display: flex; gap: 6px; padding: 0; margin-bottom: 12px;
+  background: transparent; border: none; border-radius: 0;
+  overflow-x: auto; scrollbar-width: none;
+}
+.ins-subnav::-webkit-scrollbar { display: none; }
+.ins-sub-btn {
+  flex: 1; min-width: max-content;
+  background: var(--card); color: var(--muted);
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: 7px 11px; font-size: 12px; font-weight: 600;
+  cursor: pointer; transition: all 0.15s ease;
+}
+.ins-sub-btn.active {
+  background: rgba(56, 189, 248, 0.14); color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.55); font-weight: 700;
+}
+
+.brief-range-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  padding: 10px 12px; margin-bottom: 12px;
+}
+
+.ai-report-card { cursor: default; }
+.ai-summary-wrap { display: flex; flex-direction: column; gap: 8px; }
+.ai-summary-p { margin: 0; font-size: 13px; color: var(--text); line-height: 1.5; }
+.ai-urgent-box {
+  background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.5);
+  border-radius: 10px; padding: 9px 10px; margin-bottom: 10px;
+}
+.ai-urgent-head { font-size: 11.5px; font-weight: 800; color: #fca5a5; margin-bottom: 4px; }
+.ai-urgent-item { font-size: 12px; color: #fecaca; line-height: 1.4; margin-top: 3px; }
+.ai-report-sec {
+  margin-top: 11px; padding-top: 10px; border-top: 1px solid rgba(51, 65, 85, 0.65);
+}
+.ai-sec-title {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 700; color: var(--text); margin-bottom: 4px;
+}
+.ai-sec-body { font-size: 12px; color: var(--muted); line-height: 1.45; margin-bottom: 4px; }
+
+/* 7-Day Weather & Exercise Planner */
+.wx-plan-summary {
+  font-size: 12.5px; color: var(--text); line-height: 1.45;
+  background: rgba(15, 23, 42, 0.58); border: 1px solid rgba(51, 65, 85, 0.68);
+  border-radius: 10px; padding: 9px 10px; margin-bottom: 9px;
+}
+.wx-plan-list { display: flex; flex-direction: column; gap: 7px; }
+.wx-plan-row {
+  background: rgba(15, 23, 42, 0.58); border: 1px solid rgba(51, 65, 85, 0.7);
+  border-left: 3px solid var(--accent); border-radius: 10px; padding: 8px 10px;
+}
+.wx-plan-row.tier-push { border-left-color: var(--green); }
+.wx-plan-row.tier-indoor { border-left-color: var(--accent); }
+.wx-plan-row.tier-moderate { border-left-color: var(--orange); }
+.wx-plan-row.tier-recover { border-left-color: #a855f7; }
+.wx-plan-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.wx-plan-day { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wx-plan-emo { font-size: 20px; line-height: 1; }
+.wx-plan-tag {
+  font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+}
+.wx-plan-tag.tier-push { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+.wx-plan-tag.tier-indoor { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+.wx-plan-tag.tier-moderate { background: rgba(249, 115, 22, 0.16); color: #fdba74; }
+.wx-plan-tag.tier-recover { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }
+.wx-plan-rec { font-size: 11.5px; color: var(--muted); line-height: 1.38; margin-top: 5px; }
