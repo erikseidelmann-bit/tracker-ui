@@ -957,32 +957,41 @@ export async function uploadCronometerCSV(csvText, overrides = null) {
 
 
 /* --- Manual Force AI Refresh (dispatches rebuild_master.yml with force_ai_refresh) --- */
-export async function forceAIRefresh(onStatus) {
+export async function forceAIRefresh(scope = "all", onStatus = null) {
+  if (typeof scope === "function") { onStatus = scope; scope = "all"; }
+  const cleanScope = ["1d", "7d", "30d", "90d", "all"].includes(String(scope).toLowerCase())
+    ? String(scope).toLowerCase()
+    : "all";
+  const scopeLabel = cleanScope === "all" ? "all AI sections" : `${cleanScope.toUpperCase()} + AI Coach`;
+
   if (!config.token) return { ok: false, msg: "Add your GitHub token in Settings first." };
   if (!navigator.onLine) return { ok: false, msg: "Offline — reconnect to refresh AI insights." };
 
   const emit = (m) => { if (onStatus) onStatus(m); };
-  emit("Triggering fresh AI analysis on GitHub Actions…");
+  emit(`Triggering ${scopeLabel} refresh on GitHub Actions…`);
   if (state.pendingDates.length || state.pendingLocationDates.length || state.configPending) {
     await syncWithGitHub();
   }
   const prevGen = state.insightsData ? state.insightsData.generated_at : null;
-  const res = await ghDispatchWorkflow(config, "rebuild_master.yml", "main", { force_ai_refresh: true });
+  const res = await ghDispatchWorkflow(config, "rebuild_master.yml", "main", {
+    force_ai_refresh: true,
+    ai_refresh_scope: cleanScope
+  });
   if (res.status === 403) {
     return { ok: false, msg: "Permission needed: enable Actions (Read & write) on your GitHub token." };
   }
   if (!res.ok) return { ok: false, msg: `AI refresh dispatch failed (${res.status})` };
 
-  emit("AI workflow running (~25–45s) — waiting for updated reports…");
+  emit(`Refreshing ${scopeLabel} (~20–40s) — waiting for updated data…`);
   for (let i = 0; i < 18; i++) {
     await new Promise((r) => setTimeout(r, 6000));
     await refreshCloudArtifacts();
     const nextGen = state.insightsData ? state.insightsData.generated_at : null;
     if (nextGen && nextGen !== prevGen) {
-      return { ok: true, msg: "Fresh AI reports, coach nudge & smart tips synced." };
+      return { ok: true, msg: `Updated ${scopeLabel} synced.` };
     }
   }
-  return { ok: true, msg: "Still wrapping up on GitHub Actions — tap Sync in a moment to pull the new AI reports." };
+  return { ok: true, msg: "Still wrapping up on GitHub Actions — tap Sync in a moment to pull the update." };
 }
 
 /* --- Master Data Export (Consolidated CSV + Zero-Dependency ZIP Bundle) --- */

@@ -102,11 +102,14 @@ let aiRefreshMsg = "";
 
 function renderBriefRangeBar(ins) {
   const labelMap = { "1d": "Daily Check-In", "7d": "Weekly Report", "30d": "Monthly Deep Dive", "90d": "Quarterly Executive Dive" };
+  const rep = (ins.reports && ins.reports[briefRange]) || null;
   const aiMeta = ins.ai_meta || {};
-  const ts = aiMeta.last_ai_at || ins.generated_at;
-  const sub = aiMeta.model
-    ? `AI updated ${formatRelativeTime(ts)} · ${aiMeta.model}`
+  const ts = (rep && rep.generated_at) || aiMeta.last_ai_at || ins.generated_at;
+  const model = (rep && rep.source === "ai" && rep.model) || aiMeta.model || "";
+  const sub = model
+    ? `Updated ${formatRelativeTime(ts)} · ${model}`
     : `Updated ${formatRelativeTime(ts)}`;
+  const btnLbl = aiRefreshBusy ? "Refreshing…" : `↻ Refresh ${briefRange.toUpperCase()} + Coach`;
   return `
     <div class="brief-range-bar">
       <div style="min-width:0;">
@@ -114,7 +117,7 @@ function renderBriefRangeBar(ins) {
         <div class="source-sub">${sub}</div>
       </div>
       <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
-        <button class="mini-btn ai-refresh-btn" id="forceAiRefreshBtn" ${aiRefreshBusy ? "disabled" : ""} title="Bypass freshness timers and regenerate all AI sections">${aiRefreshBusy ? "Refreshing…" : "↻ Refresh AI"}</button>
+        <button class="mini-btn ai-refresh-btn" id="forceAiRefreshBtn" ${aiRefreshBusy ? "disabled" : ""} title="Regenerate ${briefRange.toUpperCase()} report and Overview AI Coach">${btnLbl}</button>
         <div class="range-toggle">
           <button class="range-btn ${briefRange === "1d" ? "active" : ""}" data-brief-range="1d">1D</button>
           <button class="range-btn ${briefRange === "7d" ? "active" : ""}" data-brief-range="7d">7D</button>
@@ -700,10 +703,11 @@ export function renderInsightsTab() {
     aiRefBtn.onclick = async () => {
       if (aiRefreshBusy) return;
       aiRefreshBusy = true;
-      aiRefreshMsg = "Starting forced AI refresh…";
+      const targetScope = briefRange;
+      aiRefreshMsg = `Starting ${targetScope.toUpperCase()} + Coach refresh…`;
       renderInsightsTab();
       try {
-        const res = await forceAIRefresh((msg) => {
+        const res = await forceAIRefresh(targetScope, (msg) => {
           aiRefreshMsg = msg;
           const stEl = document.getElementById("forceAiStatus");
           if (stEl) { stEl.textContent = msg; stEl.classList.remove("hidden"); }
