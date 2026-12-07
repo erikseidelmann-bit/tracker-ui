@@ -7,7 +7,8 @@ import {
 } from "./state.js";
 import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
 import {
-  renderReadinessCard, renderVitalsModules, renderSleepModules, renderActivityModules
+  renderReadinessCard, renderVitalsModules, renderSleepModules,
+  renderActivityTopModules, renderActivityBottomModules
 } from "./modules.js";
 
 let drillCategory = null;
@@ -29,7 +30,7 @@ let draftHero = [];
 let draftOrder = [];
 
 function fmtVal(val, unit = "", isBinary = false) {
-  if (val === null || val === undefined || val === "") return "—";
+  if (val === null || val === undefined || val === "") return isBinary ? "No" : "—";
   if (isBinary) return Number(val) >= 1 ? "Yes" : "No";
   const n = Number(val);
   if (isNaN(n)) return String(val);
@@ -47,6 +48,12 @@ function fmtCompact(val, unit = "") {
   if (Math.abs(n) >= 1000) return `${(n / 1000).toFixed(1)}k`;
   const s = Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
   return `${s}${["h", "L", "m", "%", "g"].includes(unit) ? unit : ""}`;
+}
+
+function binaryBadgeHtml(val, large = false) {
+  const yes = Number(val) >= 1;
+  const cls = large ? "bin-badge-lg" : "bin-badge";
+  return `<span class="${cls} ${yes ? "yes" : "no"}" title="${yes ? "Completed" : "Not logged"}">${yes ? "✓" : "✕"}</span>`;
 }
 
 function ringSvg(pct, tier, mini = false) {
@@ -272,14 +279,16 @@ function renderSummaryView(container, day, selDate) {
     const val = day.v[key];
     const base = getBiometricBandMode(item) ? getBaselineStats(item.key, selDate, 30) : null;
     const ev = evaluateItemForDay(item, day, base);
-    const subTarget = ev.target !== undefined ? `${ev.dir === "lte" ? "≤" : "/"} ${fmtCompact(ev.target, item.unit)}` : "";
+    const subTarget = item.is_binary
+      ? (Number(val) >= 1 ? "Done" : "Not logged")
+      : (ev.target !== undefined ? `${ev.dir === "lte" ? "≤" : "/"} ${fmtCompact(ev.target, item.unit)}` : "");
+    const visual = item.is_binary
+      ? `<div class="ring-wrap">${binaryBadgeHtml(val, true)}</div>`
+      : `<div class="ring-wrap">${ringSvg(ev.pct, ev.tier, false)}<div class="ring-center">${fmtCompact(val, item.unit)}</div></div>`;
     return `
       <div class="ring-tile ${ev.tier === "gold" ? "gold-glow" : ""}" data-drill="${item.category}">
         ${ev.tier === "gold" ? `<span class="gold-star" title="Crushed it">✦</span>` : ""}
-        <div class="ring-wrap">
-          ${ringSvg(ev.pct, ev.tier, false)}
-          <div class="ring-center">${item.is_binary ? (val >= 1 ? "✓" : "—") : fmtCompact(val, item.unit)}</div>
-        </div>
+        ${visual}
         <div class="ring-label">${item.label.replace("Time ", "").replace(" Mins", "")}</div>
         <div class="ring-sub">${subTarget}</div>
       </div>
@@ -297,10 +306,12 @@ function renderSummaryView(container, day, selDate) {
       const needBase = Boolean(getBiometricBandMode(item)) || item.chart === "line";
       const base = needBase ? getBaselineStats(item.key, selDate, 30) : null;
       const ev = evaluateItemForDay(item, day, base);
-      const showRing = ev.tier !== "info" && ev.tier !== "none";
+      const showRing = !item.is_binary && ev.tier !== "info" && ev.tier !== "none";
 
       let subHtml = "";
-      if (ev.target !== undefined) {
+      if (item.is_binary) {
+        subHtml = "";
+      } else if (ev.target !== undefined) {
         subHtml = `<div class="stat-goal">${ev.dir === "lte" ? "≤" : "≥"} ${fmtCompact(ev.target, item.unit)}</div>`;
       } else if (item.is_scale) {
         subHtml = `<div class="stat-goal">${val >= 9 ? "Crushed ✦" : (val >= 7 ? "Good" : (val >= 5 ? "Okay" : (val ? "Low" : "—")))}</div>`;
@@ -311,6 +322,10 @@ function renderSummaryView(container, day, selDate) {
         subHtml = `<div class="stat-goal">${day.meta.city}</div>`;
       }
 
+      const rightVisual = item.is_binary
+        ? binaryBadgeHtml(val, false)
+        : (showRing ? ringSvg(ev.pct, ev.tier, true) : "");
+
       return `
         <div class="stat-cell ${ev.tier === "gold" ? "gold-glow" : ""}">
           ${ev.tier === "gold" ? `<span class="gold-star" style="top:3px;right:5px;font-size:9px;">✦</span>` : ""}
@@ -319,7 +334,7 @@ function renderSummaryView(container, day, selDate) {
             <div class="stat-val">${fmtVal(val, item.unit, item.is_binary)}</div>
             ${subHtml}
           </div>
-          ${showRing ? ringSvg(ev.pct, ev.tier, true) : ""}
+          ${rightVisual}
         </div>
       `;
     }).join("");
@@ -605,10 +620,11 @@ function renderHeatmapCalendar(item, selDate, rangeDays, baseStats) {
     const ev = evaluateItemForDay(item, w.data, baseStats);
     const cornerDate = w.dayNum === 1 ? `${w.monthShort.slice(0, 3)} 1` : String(w.dayNum);
     const centerVal = val !== null && val !== undefined
-      ? (item.is_binary ? (val >= 1 ? "✓" : "·") : fmtCompact(val, ""))
+      ? (item.is_binary ? (val >= 1 ? "✓" : "✕") : fmtCompact(val, ""))
       : "—";
+    const cellTier = item.is_binary && val === 0 ? "yellow" : ev.tier;
     return `
-      <div class="hm-cell clickable tier-${ev.tier} ${w.date === selDate ? "is-sel" : ""}" data-jump-date="${w.date}" title="${w.date}: ${fmtVal(val, item.unit, item.is_binary)} (tap to jump)">
+      <div class="hm-cell clickable tier-${cellTier} ${w.date === selDate ? "is-sel" : ""}" data-jump-date="${w.date}" title="${w.date}: ${fmtVal(val, item.unit, item.is_binary)} (tap to jump)">
         <span class="hm-date">${cornerDate}</span>
         <span class="hm-val">${centerVal}</span>
       </div>
@@ -630,7 +646,7 @@ function buildStreakBadgesHtml(item, selDate, rangeDays) {
   const selDay = getMergedDay(selDate);
   const gObj = getEffectiveGoalObj(item, selDay);
   const builtin = getBuiltinTarget(item);
-  if (gObj.value === null && !item.is_scale && !builtin) return "";
+  if (gObj.value === null && !item.is_scale && !builtin && !item.is_binary) return "";
 
   const streak = computeStreakForMetric(item, selDate, rangeDays);
   const periodPill = rangeDays > 1
@@ -687,11 +703,11 @@ function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omitt
       const isDim = omittingToday && w.date === todayStr;
       return {
         val: v,
-        tier: ev.tier,
+        tier: item.is_binary && v === 0 ? "yellow" : ev.tier,
         isSel: w.date === selDate,
         isDimmed: isDim,
         jumpDate: w.date,
-        floatText: v !== null ? (item.is_binary ? (v >= 1 ? "✓" : "·") : fmtCompact(v, "")) : "",
+        floatText: v !== null ? (item.is_binary ? (v >= 1 ? "✓" : "✕") : fmtCompact(v, "")) : "",
         axisLabel: windowDays.length <= 7 ? w.weekday : (i % 5 === 0 || i === windowDays.length - 1 ? String(w.dayNum) : ""),
         title: `${w.date}: ${fmtVal(v, item.unit, item.is_binary)}${isDim ? " (in progress, excluded from avg)" : ""} · Tap to jump`
       };
@@ -707,6 +723,7 @@ function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omitt
     : (selEval.source === "30D Norm" ? " · vs 30D Norm" : "");
 
   return {
+    selVal,
     avgText,
     targetText,
     selEval,
@@ -725,21 +742,23 @@ function renderOneDCardHtml(item, selDay, selDate) {
   const builtin = getBuiltinTarget(item);
 
   let targetLine = "Daily value";
-  if (ev.target !== undefined) targetLine = `${ev.source ? ev.source + " " : ""}${ev.dir === "lte" ? "≤" : "≥"} ${fmtVal(ev.target, item.unit)}`;
+  if (item.is_binary) targetLine = Number(val) >= 1 ? "Logged today" : "Not logged";
+  else if (ev.target !== undefined) targetLine = `${ev.source ? ev.source + " " : ""}${ev.dir === "lte" ? "≤" : "≥"} ${fmtVal(ev.target, item.unit)}`;
   else if (item.is_scale) targetLine = "Scale 1–10";
   else if (ev.source === "30D Norm") targetLine = "vs 30D Norm";
 
   const delta = deltaPillHtml(item, val, selDate, baseStats);
-  const showStreak = gObj.value !== null || item.is_scale || Boolean(builtin);
+  const showStreak = gObj.value !== null || item.is_scale || Boolean(builtin) || item.is_binary;
   const streak = showStreak ? computeStreakForMetric(item, selDate, 1) : null;
+
+  const visual = item.is_binary
+    ? `<div class="ring-wrap">${binaryBadgeHtml(val, true)}</div>`
+    : `<div class="ring-wrap">${ringSvg(ev.pct, ev.tier, false)}<div class="ring-center">${fmtCompact(val, item.unit)}</div></div>`;
 
   return `
     <div class="one-d-card ${ev.tier === "gold" ? "gold-glow" : ""}">
       ${ev.tier === "gold" ? `<span class="gold-star">✦</span>` : ""}
-      <div class="ring-wrap">
-        ${ringSvg(ev.pct, ev.tier, false)}
-        <div class="ring-center">${item.is_binary ? (val >= 1 ? "✓" : "—") : fmtCompact(val, item.unit)}</div>
-      </div>
+      ${visual}
       <div class="one-d-title">${item.label}</div>
       <div class="one-d-meta">${targetLine}${delta ? ` ${delta}` : ""}</div>
       <div class="one-d-foot">
@@ -768,22 +787,27 @@ function renderDrillDownView(container, catKey, selDate) {
     : windowDays;
   const fallback7Calc = chartRange === 1 ? fallback7Days : calcDays;
 
-  const q = drillQuery.trim().toLowerCase();
-  const filtered = q ? allItems.filter((c) => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q)) : allItems;
-
+  // Split into Featured vs. All Other (keep Featured anchored above the search bar)
   const featured = [];
-  const others = [];
-  filtered.forEach((item) => {
+  const baseOthers = [];
+  allItems.forEach((item) => {
     const gObj = getEffectiveGoalObj(item, selDay);
-    if (q || isMetricOnMain(item) || gObj.value !== null || filtered.length <= 8) featured.push(item);
-    else others.push(item);
+    if (isMetricOnMain(item) || gObj.value !== null || allItems.length <= 8) featured.push(item);
+    else baseOthers.push(item);
   });
 
-  // Wave 2 Domain Modules
+  const q = drillQuery.trim().toLowerCase();
+  const listItems = q
+    ? allItems.filter((c) => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q))
+    : baseOthers;
+
+  // Wave 2 Domain Modules (Activity Path/PMC sits in bottomExtras directly above All Other)
   const rangeSuffix = omittingToday ? `${chartRange}D · excl. today` : `${chartRange}D`;
   let topExtras = "";
+  let bottomExtras = "";
   if (catKey === "activity") {
-    topExtras = renderActivityModules(windowDays, calcDays, selDate, chartRange, activityLoadMode);
+    topExtras = renderActivityTopModules(windowDays, calcDays, selDate, chartRange);
+    bottomExtras = renderActivityBottomModules(selDate, chartRange, activityLoadMode);
   } else if (catKey === "sleep") {
     topExtras = renderSleepModules(windowDays, calcDays, selDate, chartRange);
   } else if (catKey === "vitals") {
@@ -817,18 +841,24 @@ function renderDrillDownView(container, catKey, selDate) {
     }).join("");
   }
 
+  // Search box directly above "All Other ..." across all categories
+  const showLowerSection = baseOthers.length > 0 || allItems.length > 6;
   let othersHtml = "";
-  if (others.length > 0) {
-    const rows = others.map((item) => {
+  if (showLowerSection) {
+    const rows = listItems.map((item) => {
       const isOpen = expandAllExtra || expandedKeys.has(item.key);
       const effRange = chartRange === 1 ? 7 : chartRange;
       const b = buildMetricVisual(item, fallback7Days, fallback7Calc, selDate, effRange, omittingToday);
-      const tier = b.selEval.tier;
+      const rowTier = item.is_binary ? (Number(b.selVal) >= 1 ? "green" : "yellow") : b.selEval.tier;
       const subText = chartRange === 1
-        ? `${b.targetText ? b.targetText.replace(/^ · /, "") : "Daily value"}${b.deltaHtml ? ` ${b.deltaHtml}` : ""}`
+        ? `${b.targetText ? b.targetText.replace(/^ · /, "") : (item.is_binary ? "Habit" : "Daily value")}${b.deltaHtml ? ` ${b.deltaHtml}` : ""}`
         : `${chartRange}D ${b.avgText}${b.targetText}`;
+      const statusBadge = item.is_binary
+        ? binaryBadgeHtml(b.selVal, false)
+        : `<span class="health-dot tier-${rowTier}" title="${b.selEval.source || "Status"}: ${rowTier}"></span>`;
+
       return `
-        <div class="all-row tier-${tier}">
+        <div class="all-row tier-${rowTier}">
           <div class="all-row-head" data-toggle-key="${item.key}">
             <div class="all-row-left">
               <div class="all-row-title">${item.label}</div>
@@ -836,7 +866,7 @@ function renderDrillDownView(container, catKey, selDate) {
             </div>
             <div class="all-row-right">
               <span class="all-row-val">${b.selValText}</span>
-              <span class="health-dot tier-${tier}" title="${b.selEval.source || "Status"}: ${tier}"></span>
+              ${statusBadge}
               <span style="color:var(--muted); font-size:12px;">${isOpen ? "▴" : "▾"}</span>
             </div>
           </div>
@@ -854,12 +884,19 @@ function renderDrillDownView(container, catKey, selDate) {
       `;
     }).join("");
 
+    const secHeading = q
+      ? `Matches in ${cat.title} (${listItems.length})`
+      : `All Other ${cat.title} (${baseOthers.length})`;
+
     othersHtml = `
-      <div class="section-header">
-        <h2>All Other ${cat.title} (${others.length})</h2>
-        <button class="organize-btn" id="toggleExpandAllBtn">${expandAllExtra ? "Collapse All" : "Expand All"}</button>
+      <input type="text" class="search-input" id="drillSearchInput" style="margin-top:14px; margin-bottom:6px;"
+        placeholder="Search all ${allItems.length} ${cat.title.toLowerCase()} metrics..."
+        value="${drillQuery.replace(/"/g, "&quot;")}" />
+      <div class="section-header" style="margin-top:10px;">
+        <h2>${secHeading}</h2>
+        ${listItems.length ? `<button class="organize-btn" id="toggleExpandAllBtn">${expandAllExtra ? "Collapse All" : "Expand All"}</button>` : ""}
       </div>
-      ${rows}
+      ${rows || `<div class="empty-hint" style="text-align:center; padding:14px;">No metrics match "${drillQuery}".</div>`}
     `;
   }
 
@@ -886,8 +923,8 @@ function renderDrillDownView(container, catKey, selDate) {
     ${renderDateHeader()}
     ${exclBtnHtml}
     ${topExtras}
-    ${allItems.length > 6 ? `<input type="text" class="search-input" id="drillSearchInput" placeholder="Search all ${allItems.length} ${cat.title.toLowerCase()} metrics..." value="${drillQuery.replace(/"/g, "&quot;")}" />` : ""}
-    ${featuredHtml || (!othersHtml ? `<div class="empty-hint" style="text-align:center; padding:18px;">No metrics match "${drillQuery}".</div>` : "")}
+    ${featuredHtml}
+    ${bottomExtras}
     ${othersHtml}
   `;
 
@@ -907,7 +944,6 @@ function renderDrillDownView(container, catKey, selDate) {
     };
   });
 
-  // Wave 2 interactive toggles (HRV/RHR overlay + Path/PMC toggle)
   container.querySelectorAll("[data-overlay-metric]").forEach((btn) => {
     btn.onclick = () => { vitalsOverlayMetric = btn.dataset.overlayMetric; renderOverviewTab(); };
   });
@@ -944,7 +980,7 @@ function renderDrillDownView(container, catKey, selDate) {
   container.querySelectorAll("[data-toggle-key]").forEach((row) => {
     row.onclick = () => {
       const k = row.dataset.toggleKey;
-      if (expandAllExtra) { expandAllExtra = false; expandedKeys = new Set(others.map((o) => o.key)); expandedKeys.delete(k); }
+      if (expandAllExtra) { expandAllExtra = false; expandedKeys = new Set(listItems.map((o) => o.key)); expandedKeys.delete(k); }
       else if (expandedKeys.has(k)) expandedKeys.delete(k);
       else expandedKeys.add(k);
       renderOverviewTab();

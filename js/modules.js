@@ -77,7 +77,6 @@ export function evaluateReadinessModel(day, selDate, protInfo) {
   const sleepScore = day.v.sleep_score;
   const resp = day.v.sleep_avg_resp;
   const spo2 = day.v.sleep_avg_spo2;
-  const bb = day.v.body_battery_max;
   const stress = day.v.stress_avg;
   const sleepStress = day.v.sleep_avg_stress;
 
@@ -88,7 +87,6 @@ export function evaluateReadinessModel(day, selDate, protInfo) {
   const stressBase = getBaselineStats("sleep_avg_stress", selDate, 30);
   const actKBase = getBaselineStats("active_kcal", selDate, 30);
 
-  // #1: 5 Core Overnight Vitals
   const vitals = [];
   const evalZ = (val, base, dir) => {
     if (val === undefined || val === null) return { status: "none", z: 0, note: "No data" };
@@ -144,11 +142,10 @@ export function evaluateReadinessModel(day, selDate, protInfo) {
   }
   vitals.push({ key: "sleep_avg_spo2", label: "SpO2", valStr: spo2 !== undefined ? `${spo2}%` : "—", ...vSpo2 });
 
-  // Bubble out-of-range markers to the front
   const rank = { bad: 0, warn: 1, ok: 2, none: 3 };
   const sortedVitals = [...vitals].sort((a, b) => rank[a.status] - rank[b.status]);
 
-  // #2: Symptom / Strain Radar (biometric cluster anomaly check)
+  // #2: Symptom / Strain Radar
   const radarFlags = [];
   let severeFlags = 0;
   if (vHrv.status === "warn" || vHrv.status === "bad") { radarFlags.push("HRV down"); if (vHrv.status === "bad") severeFlags++; }
@@ -168,7 +165,7 @@ export function evaluateReadinessModel(day, selDate, protInfo) {
     radar = { level: "minor", title: "Minor Signs of Strain", detail: radarFlags.join(" · ") };
   }
 
-  // #4: Contributor Breakdown Bars (6 weighted ingredients)
+  // #4: Contributor Breakdown Bars
   const bank7 = computeSleepBank(selDate, 7);
   const prev3 = getSeries(shiftDate(selDate, -1), 3);
   const recentMins = prev3.reduce((s, w) => s + Number(w.data.v.intensity_mins || 0), 0);
@@ -226,7 +223,7 @@ export function evaluateReadinessModel(day, selDate, protInfo) {
     badgeText = "Recovery Focus"; badgeCls = "recover"; mode = "recover";
   }
 
-  // #3: Recovery vs. Strain Target Band (Active Burn kcal sweet spot)
+  // #3: Recovery vs. Strain Target Band
   const baseBurn = Math.max(300, Math.round(actKBase ? actKBase.mean : 600));
   const mults = mode === "push" ? [1.0, 1.45] : (mode === "recover" ? [0.35, 0.75] : [0.75, 1.15]);
   const targetLow = Math.round((baseBurn * mults[0]) / 25) * 25;
@@ -238,7 +235,7 @@ export function evaluateReadinessModel(day, selDate, protInfo) {
   else if (curBurn >= targetLow) strainState = "In sweet spot";
 
   return {
-    readinessScore, badgeText, badgeCls, mode, recentMins,
+    readinessScore, badgeText, badgeCls, mode, recentMins, bank7,
     sortedVitals, radar, contributors,
     strain: { curBurn, targetLow, targetHigh, scaleMax, strainState }
   };
@@ -279,7 +276,25 @@ export function renderReadinessCard(day, selDate, protInfo, expanded = false) {
        </div>`
     : "";
 
-  const vitalChipsHtml = m.sortedVitals.map((v) => {
+  // Build status chips including 7D Sleep Debt / Bank
+  const chips = [...m.sortedVitals];
+  if (m.bank7 && m.bank7.daysUsed >= 1) {
+    const bh = m.bank7.bankHrs;
+    const status = bh >= -0.5 ? "ok" : (bh >= -3.0 ? "warn" : "bad");
+    const lbl = bh >= 0 ? "Sleep Bank" : "Sleep Debt";
+    const valStr = `${bh >= 0 ? "+" : ""}${bh}h`;
+    chips.push({
+      key: "sleep_debt",
+      label: lbl,
+      valStr,
+      status,
+      note: `7D cumulative vs Garmin sleep need (${m.bank7.daysUsed} nights)`
+    });
+    const rank = { bad: 0, warn: 1, ok: 2, none: 3 };
+    chips.sort((a, b) => rank[a.status] - rank[b.status]);
+  }
+
+  const vitalChipsHtml = chips.map((v) => {
     const ico = v.status === "ok" ? "✓" : (v.status === "none" ? "·" : "!");
     return `<span class="vital-chip ${v.status}" title="${v.label}: ${v.valStr} (${v.note})">${ico} ${v.label.replace("Resting ", "")} ${v.valStr.replace(" brpm", "").replace(" bpm", "")}</span>`;
   }).join("");
@@ -439,56 +454,121 @@ function renderStressBalanceCard(calcDays, selDate, rangeDays) {
   `;
 }
 
+/* Redesigned #6: Intuitive Charge (+Green Up) vs Drain (-Orange Down) */
 function renderBodyBatteryCard(windowDays, calcDays, selDate, rangeDays) {
-  const valid = calcDays.filter((w) => w.data.v.body_battery_max !== undefined);
+  const valid = calcDays.filter((w) => w.data.v.body_battery_charged !== undefined || w.data.v.body_battery_drained !== undefined || w.data.v.body_battery_max !== undefined);
   if (!valid.length) return "";
 
   const avgChg = Math.round(valid.reduce((s, w) => s + Number(w.data.v.body_battery_charged || 0), 0) / valid.length);
   const avgDrn = Math.round(valid.reduce((s, w) => s + Number(w.data.v.body_battery_drained || 0), 0) / valid.length);
+  const avgPeak = Math.round(valid.reduce((s, w) => s + Number(w.data.v.body_battery_max || 0), 0) / valid.length);
+  const avgNet = avgChg - avgDrn;
   const selDay = windowDays[windowDays.length - 1].data;
 
   let bodyHtml = "";
+  let badgeText = `${avgNet >= 0 ? "+" : ""}${avgNet}/d net`;
+  let badgeHot = avgNet >= 0;
+
   if (rangeDays === 1) {
-    const hi = selDay.v.body_battery_max ?? 0;
-    const lo = selDay.v.body_battery_min ?? 0;
-    const chg = selDay.v.body_battery_charged ?? 0;
-    const drn = selDay.v.body_battery_drained ?? 0;
+    const chg = Number(selDay.v.body_battery_charged || 0);
+    const drn = Number(selDay.v.body_battery_drained || 0);
+    const hi = selDay.v.body_battery_max ?? "—";
+    const lo = selDay.v.body_battery_min ?? "—";
+    const net = chg - drn;
+    const scale = Math.max(chg, drn, 100);
+    badgeText = `Net ${net >= 0 ? "+" : ""}${net}`;
+    badgeHot = net >= 0;
+
     bodyHtml = `
-      <div class="bb-1d-track">
-        <div class="bb-1d-fill" style="left:${lo}%; width:${Math.max(4, hi - lo)}%;"></div>
+      <div class="bb-1d-bars">
+        <div class="bb-1d-row">
+          <span class="bb-1d-lbl">⚡ Charged</span>
+          <div class="bb-1d-bar-track">
+            <div class="bb-1d-bar-fill chg" style="width:${Math.min(100, (chg / scale) * 100).toFixed(1)}%"></div>
+          </div>
+          <span class="bb-1d-val chg">+${chg}</span>
+        </div>
+        <div class="bb-1d-row">
+          <span class="bb-1d-lbl">🔻 Drained</span>
+          <div class="bb-1d-bar-track">
+            <div class="bb-1d-bar-fill drn" style="width:${Math.min(100, (drn / scale) * 100).toFixed(1)}%"></div>
+          </div>
+          <span class="bb-1d-val drn">-${drn}</span>
+        </div>
       </div>
       <div class="line-legend">
-        <span>Floor: <b>${lo}</b> · Peak: <b>${hi}</b></span>
-        <span><span style="color:var(--green);">+${chg} charged</span> · <span style="color:var(--orange);">-${drn} drained</span></span>
+        <span>Peak: <b>${hi}</b> · Low: <b>${lo}</b></span>
+        <span>${net >= 0 ? "Recharged more than drained" : "Drained more than recharged"}</span>
       </div>
     `;
   } else {
-    const src = rangeDays === 90 ? windowDays.filter((_, i) => i % 2 === 0 || i === windowDays.length - 1) : windowDays;
-    const cols = src.map((w, idx) => {
-      const hi = w.data.v.body_battery_max;
-      const lo = w.data.v.body_battery_min;
-      const has = hi !== undefined && hi !== null;
-      const bPct = has ? Math.max(0, Math.min(96, Number(lo || 0))) : 0;
-      const hPct = has ? Math.max(5, Math.min(100 - bPct, Number(hi) - bPct)) : 0;
-      const cls = !has ? "tier-none" : (hi >= 80 ? "tier-green" : (hi >= 55 ? "tier-yellow" : "tier-red"));
-      const lbl = src.length <= 7 ? w.weekday : (idx % Math.max(5, Math.floor(src.length / 5)) === 0 || idx === src.length - 1 ? String(w.dayNum) : "");
+    const src = rangeDays === 90 ? (() => {
+      const wks = [];
+      for (let i = windowDays.length; i > 0; i -= 7) {
+        const sl = windowDays.slice(Math.max(0, i - 7), i);
+        const chgs = sl.map((w) => w.data.v.body_battery_charged).filter((v) => v !== undefined && v !== null).map(Number);
+        const drns = sl.map((w) => w.data.v.body_battery_drained).filter((v) => v !== undefined && v !== null).map(Number);
+        wks.unshift({
+          date: sl[sl.length - 1].date,
+          lbl: formatShortDate(sl[sl.length - 1].date).replace(" ", ""),
+          chg: chgs.length ? Math.round(chgs.reduce((a, b) => a + b, 0) / chgs.length) : null,
+          drn: drns.length ? Math.round(drns.reduce((a, b) => a + b, 0) / drns.length) : null,
+          isSel: sl.some((w) => w.date === selDate)
+        });
+      }
+      return wks;
+    })() : windowDays.map((w) => ({
+      date: w.date,
+      lbl: rangeDays <= 7 ? w.weekday : String(w.dayNum),
+      chg: w.data.v.body_battery_charged !== undefined ? Number(w.data.v.body_battery_charged) : null,
+      drn: w.data.v.body_battery_drained !== undefined ? Number(w.data.v.body_battery_drained) : null,
+      isSel: w.date === selDate
+    }));
+
+    const maxV = Math.max(
+      ...src.map((c) => Math.max(c.chg || 0, c.drn || 0)),
+      70
+    );
+    const showNums = src.length <= 7;
+    const maxPct = showNums ? 74 : 94;
+
+    const cols = src.map((c, idx) => {
+      const hUp = c.chg !== null && c.chg > 0 ? Math.max(6, (c.chg / maxV) * maxPct) : 0;
+      const hDn = c.drn !== null && c.drn > 0 ? Math.max(6, (c.drn / maxV) * maxPct) : 0;
+      const showLbl = src.length <= 7 ? true : (src.length <= 13 ? (idx % 3 === 0 || idx === src.length - 1) : (idx % 5 === 0 || idx === src.length - 1));
+      const net = (c.chg || 0) - (c.drn || 0);
       return {
-        date: w.date, lbl, has, bPct, hPct, cls,
-        title: has ? `${w.date}: ${lo ?? "?"}–${hi} (+${w.data.v.body_battery_charged ?? 0} / -${w.data.v.body_battery_drained ?? 0})` : `${w.date}: No data`
+        ...c,
+        hUp, hDn,
+        axisLbl: showLbl ? c.lbl : "",
+        title: c.chg !== null || c.drn !== null
+          ? `${c.date}: Charged +${c.chg ?? 0} · Drained -${c.drn ?? 0} (Net ${net >= 0 ? "+" : ""}${net})`
+          : `${c.date}: No data`
       };
     });
 
     bodyHtml = `
-      <div class="bb-range-plot ${src.length >= 20 ? "dense" : ""}">
-        <div class="goal-line" style="bottom:80%"><span class="goal-line-tag">80</span></div>
+      <div class="bb-div-chart ${src.length >= 20 ? "dense" : ""}">
+        <div class="bb-div-zero"></div>
         ${cols.map((c) => `
-          <div class="bb-slot clickable" data-jump-date="${c.date}" title="${c.title}">
-            ${c.has ? `<div class="bb-pill ${c.cls}" style="bottom:${c.bPct}%; height:${c.hPct}%;"></div>` : ""}
+          <div class="bb-div-col clickable" data-jump-date="${c.date}" title="${c.title}">
+            <div class="bb-half-up">
+              ${showNums && c.chg !== null ? `<span class="bb-num-up">+${c.chg}</span>` : ""}
+              ${c.hUp > 0 ? `<div class="bb-bar-up" style="height:${c.hUp.toFixed(1)}%"></div>` : ""}
+            </div>
+            <div class="bb-half-dn">
+              ${c.hDn > 0 ? `<div class="bb-bar-dn" style="height:${c.hDn.toFixed(1)}%"></div>` : ""}
+              ${showNums && c.drn !== null ? `<span class="bb-num-dn">-${c.drn}</span>` : ""}
+            </div>
           </div>
         `).join("")}
       </div>
       <div class="bar-axis-row ${src.length >= 20 ? "dense" : ""}">
-        ${cols.map((c) => `<div class="bar-day ${c.date === selDate ? "is-sel" : ""}">${c.lbl}</div>`).join("")}
+        ${cols.map((c) => `<div class="bar-day ${c.isSel ? "is-sel" : ""}">${c.axisLbl}</div>`).join("")}
+      </div>
+      <div class="line-legend">
+        <span><span style="color:var(--green);">▲</span> Charged (+${avgChg}/d) · <span style="color:var(--orange);">▼</span> Drained (-${avgDrn}/d)</span>
+        <span>Avg Peak: ${avgPeak}</span>
       </div>
     `;
   }
@@ -498,12 +578,9 @@ function renderBodyBatteryCard(windowDays, calcDays, selDate, rangeDays) {
       <div class="w2-head">
         <div>
           <div class="w2-title">🔋 Body Battery Charge vs. Drain</div>
-          <div class="w2-sub">Daily min–max range (${rangeDays}D)</div>
+          <div class="w2-sub">${rangeDays === 1 ? "Overnight recharge vs. daytime drain" : (rangeDays === 90 ? "Weekly avg recharge vs. drain" : `Daily recharge vs. drain (${rangeDays}D)`)}</div>
         </div>
-        <div class="streak-badges" style="margin:0;">
-          <span class="streak-pill hot">+${avgChg}</span>
-          <span class="streak-pill">-${avgDrn}</span>
-        </div>
+        <span class="streak-pill ${badgeHot ? "hot" : ""}">${badgeText}</span>
       </div>
       ${bodyHtml}
     </div>
@@ -615,7 +692,6 @@ function renderTrendWeightCard(selDate, rangeDays) {
   });
   if (rawPts.length < 2) return "";
 
-  // Gap-aware exponential moving average (MacroFactor/Libra style, tau = 7 days)
   let ema = rawPts[0].val;
   let prevIdx = rawPts[0].idx;
   const trendMap = {};
@@ -712,7 +788,6 @@ function renderSleepDebtCard(selDate, rangeDays) {
   const tier = v >= 1.0 ? "gold" : (v >= -0.5 ? "green" : (v >= -3.0 ? "yellow" : "red"));
   const badge = v >= 0 ? `+${v}h banked` : `${v}h debt`;
 
-  // Diverging bar scale: -8h to +4h (zero sits at 66.7%)
   const zeroPct = 66.7;
   const clamped = Math.max(-8, Math.min(4, v));
   const leftPct = clamped < 0 ? zeroPct + (clamped / 8) * zeroPct : zeroPct;
@@ -744,12 +819,17 @@ function renderSleepDebtCard(selDate, rangeDays) {
 }
 
 function renderSleepConsistencyCard(windowDays, selDate, rangeDays) {
-  if (rangeDays === 1) return "";
-  const src = rangeDays === 90 ? windowDays.slice(-30) : windowDays;
+  // Show last 7 nights on 1D/7D, last 30 nights on 30D/90D
+  const src = rangeDays <= 7
+    ? getSeries(selDate, 7)
+    : (rangeDays === 90 ? windowDays.slice(-30) : windowDays);
+
   const nights = src.map((w) => {
     const bh = w.data.meta.bedtime_hour;
     const wh = w.data.meta.wake_hour;
-    if (bh === undefined || wh === undefined) return { date: w.date, lbl: src.length <= 7 ? w.weekday : String(w.dayNum), has: false };
+    if (bh === undefined || wh === undefined) {
+      return { date: w.date, lbl: src.length <= 7 ? w.weekday : String(w.dayNum), has: false };
+    }
     const bedN = bh < 14 ? bh + 24 : bh;
     let wakeN = wh < 16 ? wh + 24 : wh;
     if (wakeN <= bedN) wakeN += 24;
@@ -757,7 +837,18 @@ function renderSleepConsistencyCard(windowDays, selDate, rangeDays) {
   });
 
   const valid = nights.filter((n) => n.has);
-  if (valid.length < 2) return "";
+  if (valid.length < 2) {
+    return `
+      <div class="w2-card">
+        <div class="w2-head">
+          <div>
+            <div class="w2-title">🕒 Bedtime & Wake Consistency</div>
+            <div class="w2-sub">Tap <b>Sync with GitHub</b> on the Log tab to pull bedtime & wake timestamps from your latest dashboard_data.json.</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
 
   const mean = (arr) => arr.reduce((a, b) => a + b, 0) / arr.length;
   const sd = (arr) => {
@@ -821,7 +912,7 @@ function renderSleepConsistencyCard(windowDays, selDate, rangeDays) {
       </svg>
       <div class="line-legend">
         <span><span style="color:#22c55e;">▮</span> Consistent · <span style="color:#f97316;">▮</span> Shifted · <span style="color:#facc15;">--</span> Avg window</span>
-        <span>${rangeDays === 90 ? "Last 30 nights" : `${nights.length} nights`}</span>
+        <span>${nights.length} nights</span>
       </div>
     </div>
   `;
@@ -903,45 +994,63 @@ export function renderSleepModules(windowDays, calcDays, selDate, rangeDays) {
 }
 
 /* ============================================================================
-   ACTIVITY DRILL-DOWN MODULES (#8 Activity Path, #9 PMC, #10 Bubbles, #11 Weekly Target)
+   ACTIVITY DRILL-DOWN MODULES (#11 Weekly/Monthly/Quarterly, #10 Bubbles, #8/#9 Bottom)
    ============================================================================ */
-function renderWeeklyIntensityBar(selDate) {
-  // Current calendar week (Mon -> Sun containing selDate)
-  const [y, m, d] = selDate.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  const dowMon = (dt.getDay() + 6) % 7;
-  const monDate = shiftDate(selDate, -dowMon);
-
-  let modSum = 0, vigSum = 0, totSum = 0;
-  for (let i = 0; i < 7; i++) {
-    const day = getMergedDay(shiftDate(monDate, i));
-    modSum += Number(day.v.moderate_mins || 0);
-    vigSum += Number(day.v.vigorous_mins || 0);
-    totSum += Number(day.v.intensity_mins || 0);
-  }
-
+function renderIntensityTargetBar(selDate, rangeDays) {
   const catMap = getCatalogMap();
   const intItem = catMap.intensity_mins;
   const dailyG = intItem ? (getEffectiveGoalObj(intItem, getMergedDay(selDate)).value || 30) : 30;
   const weeklyTarget = Math.max(150, Math.round(dailyG * 5));
-  const pct = Math.min(100, Math.round((totSum / weeklyTarget) * 100));
-  const tier = totSum >= weeklyTarget * 1.5 ? "gold" : (totSum >= weeklyTarget ? "green" : (totSum >= weeklyTarget * 0.6 ? "yellow" : "red"));
+
+  let title = "⚡ Weekly Intensity Minutes";
+  let periodSub = "";
+  let target = weeklyTarget;
+  let daysToSum = [];
+
+  if (rangeDays <= 7) {
+    const [y, m, d] = selDate.split("-").map(Number);
+    const dowMon = (new Date(y, m - 1, d).getDay() + 6) % 7;
+    const monDate = shiftDate(selDate, -dowMon);
+    periodSub = `Week of ${formatShortDate(monDate)}`;
+    for (let i = 0; i < 7; i++) daysToSum.push(getMergedDay(shiftDate(monDate, i)));
+  } else if (rangeDays === 30) {
+    title = "⚡ Monthly Intensity Minutes";
+    periodSub = `Last 30 days`;
+    target = Math.round((weeklyTarget * (30 / 7)) / 10) * 10;
+    daysToSum = getSeries(selDate, 30).map((w) => w.data);
+  } else {
+    title = "⚡ Quarterly Intensity Minutes";
+    periodSub = `Last 90 days`;
+    target = Math.round((weeklyTarget * (90 / 7)) / 10) * 10;
+    daysToSum = getSeries(selDate, 90).map((w) => w.data);
+  }
+
+  let modSum = 0, vigSum = 0, totSum = 0;
+  daysToSum.forEach((day) => {
+    modSum += Number(day.v.moderate_mins || 0);
+    vigSum += Number(day.v.vigorous_mins || 0);
+    totSum += Number(day.v.intensity_mins || 0);
+  });
+
+  const pct = Math.min(100, Math.round((totSum / Math.max(1, target)) * 100));
+  const tier = totSum >= target * 1.5 ? "gold" : (totSum >= target ? "green" : (totSum >= target * 0.6 ? "yellow" : "red"));
+  const periodWord = rangeDays <= 7 ? "weekly" : (rangeDays === 30 ? "monthly" : "quarterly");
 
   return `
     <div class="w2-card">
       <div class="w2-head">
         <div>
-          <div class="w2-title">⚡ Weekly Intensity Minutes</div>
-          <div class="w2-sub">Week of ${formatShortDate(monDate)} · ${modSum}m mod + ${vigSum}m vig (×2)</div>
+          <div class="w2-title">${title}</div>
+          <div class="w2-sub">${periodSub} · ${modSum}m mod + ${vigSum}m vig (×2)</div>
         </div>
-        <span class="streak-pill ${totSum >= weeklyTarget ? "hot" : ""}">${totSum} / ${weeklyTarget}m</span>
+        <span class="streak-pill ${totSum >= target ? "hot" : ""}">${totSum.toLocaleString()} / ${target.toLocaleString()}m</span>
       </div>
       <div class="wk-target-bar">
         <div class="wk-target-fill tier-${tier}" style="width:${pct}%;"></div>
       </div>
       <div class="line-legend">
-        <span>${pct}% of weekly target${totSum >= weeklyTarget ? " ✓" : ` · ${weeklyTarget - totSum}m to go`}</span>
-        <span>Gold at ${Math.round(weeklyTarget * 1.5)}m</span>
+        <span>${pct}% of ${periodWord} target${totSum >= target ? " ✓" : ` · ${(target - totSum).toLocaleString()}m to go`}</span>
+        <span>Gold at ${Math.round(target * 1.5).toLocaleString()}m</span>
       </div>
     </div>
   `;
@@ -987,7 +1096,6 @@ function renderActivityPathOrPMC(selDate, rangeDays, loadMode = "auto") {
   const xOf = (i) => padL + (view.length > 1 ? (i / (view.length - 1)) * plotW : plotW / 2);
 
   if (!showPMC) {
-    // #8 Gentler-Streak-style Activity Path ribbon
     const ratio = cur.chr > 0 ? cur.path / cur.chr : 1;
     let status = "Maintaining", badgeCls = "steady";
     if (ratio < 0.78) { status = "Detraining / Rest"; badgeCls = "recover"; }
@@ -1030,7 +1138,6 @@ function renderActivityPathOrPMC(selDate, rangeDays, loadMode = "auto") {
     `;
   }
 
-  // #9 PMC: Fitness (42D), Fatigue (7D), Form (Fitness - Fatigue)
   const form = Math.round(cur.tsb);
   let formLabel = "Optimal";
   if (form > 15) formLabel = "Fresh / Peaking";
@@ -1087,7 +1194,6 @@ function classifySport(act) {
 }
 
 function renderBubbleTrainingLog(selDate, rangeDays) {
-  // Single-day detailed list on 1D
   if (rangeDays === 1) {
     const day = getMergedDay(selDate);
     const list = day.activities || [];
@@ -1120,7 +1226,6 @@ function renderBubbleTrainingLog(selDate, rangeDays) {
     `;
   }
 
-  // Multi-week Strava-style Bubble Log (#10)
   const numWeeks = rangeDays <= 7 ? 2 : (rangeDays <= 30 ? 5 : 8);
   const [y, m, d] = selDate.split("-").map(Number);
   const dowMon = (new Date(y, m - 1, d).getDay() + 6) % 7;
@@ -1196,10 +1301,17 @@ function renderBubbleTrainingLog(selDate, rangeDays) {
   `;
 }
 
-export function renderActivityModules(windowDays, calcDays, selDate, rangeDays, loadMode = "auto") {
+export function renderActivityTopModules(windowDays, calcDays, selDate, rangeDays) {
   return [
-    renderWeeklyIntensityBar(selDate),
-    renderActivityPathOrPMC(selDate, rangeDays, loadMode),
+    renderIntensityTargetBar(selDate, rangeDays),
     renderBubbleTrainingLog(selDate, rangeDays)
   ].filter(Boolean).join("");
+}
+
+export function renderActivityBottomModules(selDate, rangeDays, loadMode = "auto") {
+  return renderActivityPathOrPMC(selDate, rangeDays, loadMode);
+}
+
+export function renderActivityModules(windowDays, calcDays, selDate, rangeDays, loadMode = "auto") {
+  return renderActivityTopModules(windowDays, calcDays, selDate, rangeDays) + renderActivityBottomModules(selDate, rangeDays, loadMode);
 }
