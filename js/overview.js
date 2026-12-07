@@ -10,6 +10,7 @@ import {
   renderReadinessCard, renderVitalsModules, renderSleepModules,
   renderActivityTopModules, renderActivityBottomModules
 } from "./modules.js";
+import { renderNutritionTopModules } from "./nutrition.js";
 
 let drillCategory = null;
 let chartRange = 7;          // 1 | 7 | 30 | 90
@@ -18,6 +19,7 @@ let excludeToday = true;
 let briefExpanded = false;
 let vitalsOverlayMetric = "hrv";
 let activityLoadMode = "auto";
+let nutrSortMode = "default"; // "default" | "lowest"
 let drillQuery = "";
 let expandedKeys = new Set();
 let expandAllExtra = false;
@@ -157,80 +159,37 @@ function computeDailyGoalScore(catalog, day) {
   return { hit, total };
 }
 
-function renderEnergyAndMacrosRange(calcDays, rangeDays) {
-  const days = calcDays.map((w) => w.data);
-  const nutrDays = days.filter((d) => d.v.calories_in !== undefined && d.v.calories_in !== null);
-  const matchedDays = nutrDays.filter((d) => d.v.total_kcal !== undefined && d.v.total_kcal !== null);
-
+function renderEnergyAndMacrosCompact(day) {
+  const calIn = day.v.calories_in, calOut = day.v.total_kcal;
   let html = "";
-  if (rangeDays === 1) {
-    const day = days[0];
-    const calIn = day.v.calories_in, calOut = day.v.total_kcal;
-    if (calIn !== undefined && calOut !== undefined) {
-      const net = Math.round(calIn - calOut);
-      html += `
-        <div class="energy-balance-row">
-          <span>In: <b>${Math.round(calIn).toLocaleString()}</b> kcal</span>
-          <span>Burn: <b>${Math.round(calOut).toLocaleString()}</b> kcal</span>
-          <span class="energy-net">Net: ${net > 0 ? "+" : ""}${net.toLocaleString()} kcal</span>
-        </div>
-      `;
-    }
-  } else if (matchedDays.length > 0) {
-    const totIn = matchedDays.reduce((s, d) => s + Number(d.v.calories_in), 0);
-    const totOut = matchedDays.reduce((s, d) => s + Number(d.v.total_kcal), 0);
-    const totNet = Math.round(totIn - totOut);
-    const n = matchedDays.length;
-    const avgNet = Math.round(totNet / n);
+  if (calIn !== undefined && calOut !== undefined) {
+    const net = Math.round(calIn - calOut);
     html += `
       <div class="energy-balance-row">
-        <span>In (${n}d): <b>${Math.round(totIn).toLocaleString()}</b></span>
-        <span>Burn: <b>${Math.round(totOut).toLocaleString()}</b></span>
-        <span class="energy-net">Net: ${totNet > 0 ? "+" : ""}${totNet.toLocaleString()} kcal</span>
-      </div>
-      <div class="energy-sub-row">
-        Daily avg (${n} logged ${n === 1 ? "day" : "days"}): ${Math.round(totIn / n).toLocaleString()} in · ${Math.round(totOut / n).toLocaleString()} burn · ${avgNet > 0 ? "+" : ""}${avgNet.toLocaleString()} net
-      </div>
-    `;
-  } else if (days.some((d) => d.v.total_kcal !== undefined)) {
-    const burnDays = days.filter((d) => d.v.total_kcal !== undefined);
-    const totBurn = burnDays.reduce((s, d) => s + Number(d.v.total_kcal), 0);
-    html += `
-      <div class="energy-balance-row">
-        <span>No food logged in range</span>
-        <span class="energy-net">Burn (${burnDays.length}d): ${Math.round(totBurn).toLocaleString()} kcal</span>
+        <span>In: <b>${Math.round(calIn).toLocaleString()}</b> kcal</span>
+        <span>Burn: <b>${Math.round(calOut).toLocaleString()}</b> kcal</span>
+        <span class="energy-net">Net: ${net > 0 ? "+" : ""}${net.toLocaleString()} kcal</span>
       </div>
     `;
   }
-
-  const macroDays = days.filter((d) => (d.v.protein_g || 0) + (d.v.carbs_g || 0) + (d.v.fat_g || 0) > 0);
-  if (macroDays.length > 0) {
-    const sumP = macroDays.reduce((s, d) => s + (d.v.protein_g || 0), 0);
-    const sumC = macroDays.reduce((s, d) => s + (d.v.carbs_g || 0), 0);
-    const sumF = macroDays.reduce((s, d) => s + (d.v.fat_g || 0), 0);
-    const pK = sumP * 4, cK = sumC * 4, fK = sumF * 9;
-    const totK = pK + cK + fK;
-    if (totK > 0) {
-      const pPct = Math.round((pK / totK) * 100);
-      const cPct = Math.round((cK / totK) * 100);
-      const fPct = Math.max(0, 100 - pPct - cPct);
-      const avgP = Math.round(sumP / macroDays.length);
-      const avgC = Math.round(sumC / macroDays.length);
-      const avgF = Math.round(sumF / macroDays.length);
-      const suffix = rangeDays > 1 ? "/d" : "";
-      html += `
-        <div class="stages-bar">
-          <div class="macro-p" style="width:${pPct}%"></div>
-          <div class="macro-c" style="width:${cPct}%"></div>
-          <div class="macro-f" style="width:${fPct}%"></div>
-        </div>
-        <div class="stages-legend">
-          <span><i class="legend-dot macro-p"></i>Protein ${avgP}g${suffix} (${pPct}%)</span>
-          <span><i class="legend-dot macro-c"></i>Carbs ${avgC}g${suffix} (${cPct}%)</span>
-          <span><i class="legend-dot macro-f"></i>Fat ${avgF}g${suffix} (${fPct}%)</span>
-        </div>
-      `;
-    }
+  const p = day.v.protein_g || 0, c = day.v.carbs_g || 0, f = day.v.fat_g || 0;
+  const pK = p * 4, cK = c * 4, fK = f * 9, totK = pK + cK + fK;
+  if (totK > 0) {
+    const pPct = Math.round((pK / totK) * 100);
+    const cPct = Math.round((cK / totK) * 100);
+    const fPct = Math.max(0, 100 - pPct - cPct);
+    html += `
+      <div class="stages-bar">
+        <div class="macro-p" style="width:${pPct}%"></div>
+        <div class="macro-c" style="width:${cPct}%"></div>
+        <div class="macro-f" style="width:${fPct}%"></div>
+      </div>
+      <div class="stages-legend">
+        <span><i class="legend-dot macro-p"></i>Protein ${Math.round(p)}g (${pPct}%)</span>
+        <span><i class="legend-dot macro-c"></i>Carbs ${Math.round(c)}g (${cPct}%)</span>
+        <span><i class="legend-dot macro-f"></i>Fat ${Math.round(f)}g (${fPct}%)</span>
+      </div>
+    `;
   }
   return html;
 }
@@ -350,7 +309,7 @@ function renderSummaryView(container, day, selDate) {
     } else if (cat.key === "sleep") {
       extraHtml = renderSleepStagesCompact(day);
     } else if (cat.key === "food_drink") {
-      extraHtml = renderEnergyAndMacrosRange([{ date: selDate, data: day }], 1);
+      extraHtml = renderEnergyAndMacrosCompact(day);
     }
 
     return `
@@ -686,6 +645,10 @@ function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omitt
     .map(Number);
   const avg = calcVals.length ? calcVals.reduce((a, b) => a + b, 0) / calcVals.length : null;
 
+  // Evaluate range-average health too (used for #25 RDA bars on 7D/30D/90D)
+  const fakeAvgDay = { date: selDate, v: { [item.key]: avg }, meta: selDay.meta };
+  const avgEval = avg !== null ? evaluateItemForDay(item, fakeAvgDay, baseStats) : { tier: "none", pct: 0, ratio: 0 };
+
   const todayStr = localDateStr(0);
   let visualHtml = "";
   if (drillViewMode === "heatmap" && rangeDays > 1) {
@@ -739,9 +702,14 @@ function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omitt
 
   return {
     selVal,
+    avgVal: avg,
+    refTarget,
+    refDir,
+    refSource,
     avgText,
     targetText,
     selEval,
+    avgEval,
     deltaHtml: deltaPillHtml(item, selVal, selDate, baseStats),
     streaksHtml: buildStreakBadgesHtml(item, selDate, rangeDays),
     selValText: fmtVal(selVal, item.unit, item.is_binary),
@@ -802,7 +770,6 @@ function renderDrillDownView(container, catKey, selDate) {
     : windowDays;
   const fallback7Calc = chartRange === 1 ? fallback7Days : calcDays;
 
-  // Split into Featured vs. All Other (keep Featured anchored above the search bar)
   const featured = [];
   const baseOthers = [];
   allItems.forEach((item) => {
@@ -812,12 +779,11 @@ function renderDrillDownView(container, catKey, selDate) {
   });
 
   const q = drillQuery.trim().toLowerCase();
-  const listItems = q
+  let listItems = q
     ? allItems.filter((c) => c.label.toLowerCase().includes(q) || c.key.toLowerCase().includes(q))
-    : baseOthers;
+    : [...baseOthers];
 
-  // Wave 2 Domain Modules (Activity Path/PMC sits in bottomExtras directly above All Other)
-  const rangeSuffix = omittingToday ? `${chartRange}D · excl. today` : `${chartRange}D`;
+  // Domain Modules (Wave 2 + Wave 3)
   let topExtras = "";
   let bottomExtras = "";
   if (catKey === "activity") {
@@ -828,8 +794,7 @@ function renderDrillDownView(container, catKey, selDate) {
   } else if (catKey === "vitals") {
     topExtras = renderVitalsModules(windowDays, calcDays, selDate, chartRange, protInfo, vitalsOverlayMetric);
   } else if (catKey === "food_drink") {
-    const em = renderEnergyAndMacrosRange(calcDays, chartRange);
-    if (em) topExtras = `<div class="workout-card"><div class="cat-title">Energy Balance & Macros (${rangeSuffix})</div>${em}</div>`;
+    topExtras = renderNutritionTopModules(windowDays, calcDays, selDate, chartRange);
   }
 
   let featuredHtml = "";
@@ -856,31 +821,74 @@ function renderDrillDownView(container, catKey, selDate) {
     }).join("");
   }
 
-  // Search box directly above "All Other ..." across all categories
   const showLowerSection = baseOthers.length > 0 || allItems.length > 6;
   let othersHtml = "";
   if (showLowerSection) {
-    const rows = listItems.map((item) => {
-      const isOpen = expandAllExtra || expandedKeys.has(item.key);
+    const builtRows = listItems.map((item) => {
       const effRange = chartRange === 1 ? 7 : chartRange;
       const b = buildMetricVisual(item, fallback7Days, fallback7Calc, selDate, effRange, omittingToday);
-      const rowTier = item.is_binary ? (Number(b.selVal) >= 1 ? "green" : "yellow") : b.selEval.tier;
+      const activeVal = chartRange === 1 ? b.selVal : b.avgVal;
+      const activeEval = chartRange === 1 ? b.selEval : (catKey === "food_drink" ? b.avgEval : b.selEval);
+      const pctOfTarget = (b.refTarget !== null && b.refTarget > 0 && activeVal !== null && activeVal !== undefined)
+        ? Math.round((Number(activeVal) / b.refTarget) * 100)
+        : null;
+      return { item, b, activeVal, activeEval, pctOfTarget };
+    });
+
+    // Optional "Lowest %" sort for Food & Drink (#25 gap finder)
+    if (catKey === "food_drink" && nutrSortMode === "lowest") {
+      builtRows.sort((a, b) => {
+        const scoreOf = (r) => {
+          if (r.pctOfTarget === null) return 9999;
+          // For upper limits (lte), high % over 100 is bad -> flip so over-limit floats to top
+          if (r.b.refDir === "lte") return r.pctOfTarget > 100 ? (100 - r.pctOfTarget) : 500 + r.pctOfTarget;
+          return r.pctOfTarget;
+        };
+        return scoreOf(a) - scoreOf(b);
+      });
+    }
+
+    const rows = builtRows.map(({ item, b, activeVal, activeEval, pctOfTarget }) => {
+      const isOpen = expandAllExtra || expandedKeys.has(item.key);
+      const rowTier = item.is_binary ? (Number(b.selVal) >= 1 ? "green" : "yellow") : activeEval.tier;
       const subText = chartRange === 1
         ? `${b.targetText ? b.targetText.replace(/^ · /, "") : (item.is_binary ? "Habit" : "Daily value")}${b.deltaHtml ? ` ${b.deltaHtml}` : ""}`
         : `${chartRange}D ${b.avgText}${b.targetText}`;
       const statusBadge = item.is_binary
         ? binaryBadgeHtml(b.selVal, false)
-        : `<span class="health-dot tier-${rowTier}" title="${b.selEval.source || "Status"}: ${rowTier}"></span>`;
+        : `<span class="health-dot tier-${rowTier}" title="${activeEval.source || "Status"}: ${rowTier}"></span>`;
+
+      // #25 Horizontal Micronutrient RDA / Limit Progress Bar inside Food & Drink rows
+      let rdaBarHtml = "";
+      if (catKey === "food_drink" && b.refTarget !== null && b.refTarget > 0 && pctOfTarget !== null) {
+        const barW = Math.min(100, Math.max(2, pctOfTarget));
+        const pctLbl = b.refDir === "lte"
+          ? `${pctOfTarget}% of limit${pctOfTarget > 100 ? " ⚠️" : ""}`
+          : `${pctOfTarget}% ${b.refSource || "RDA"}`;
+        rdaBarHtml = `
+          <div class="rda-bar-wrap">
+            <div class="rda-track">
+              <div class="rda-fill tier-${rowTier}" style="width:${barW}%"></div>
+            </div>
+            <span class="rda-pct tier-txt-${rowTier === "gold" ? "green" : rowTier}">${pctLbl}</span>
+          </div>
+        `;
+      }
+
+      const displayVal = (catKey === "food_drink" && chartRange > 1 && b.avgVal !== null)
+        ? fmtVal(b.avgVal, item.unit, item.is_binary)
+        : b.selValText;
 
       return `
         <div class="all-row tier-${rowTier}">
           <div class="all-row-head" data-toggle-key="${item.key}">
-            <div class="all-row-left">
+            <div class="all-row-left" style="flex:1;">
               <div class="all-row-title">${item.label}</div>
               <div class="all-row-sub">${subText}</div>
+              ${rdaBarHtml}
             </div>
             <div class="all-row-right">
-              <span class="all-row-val">${b.selValText}</span>
+              <span class="all-row-val">${displayVal}</span>
               ${statusBadge}
               <span style="color:var(--muted); font-size:12px;">${isOpen ? "▴" : "▾"}</span>
             </div>
@@ -901,7 +909,11 @@ function renderDrillDownView(container, catKey, selDate) {
 
     const secHeading = q
       ? `Matches in ${cat.title} (${listItems.length})`
-      : `All Other ${cat.title} (${baseOthers.length})`;
+      : (catKey === "food_drink" ? `Micronutrient RDA Grid (${baseOthers.length})` : `All Other ${cat.title} (${baseOthers.length})`);
+
+    const sortBtnHtml = catKey === "food_drink" && listItems.length > 0
+      ? `<button class="organize-btn ${nutrSortMode === "lowest" ? "active" : ""}" id="toggleNutrSortBtn" title="Sort by lowest % RDA to spot gaps">${nutrSortMode === "lowest" ? "↓ Lowest %" : "A–Z"}</button>`
+      : "";
 
     othersHtml = `
       <input type="text" class="search-input" id="drillSearchInput" style="margin-top:14px; margin-bottom:6px;"
@@ -909,7 +921,10 @@ function renderDrillDownView(container, catKey, selDate) {
         value="${drillQuery.replace(/"/g, "&quot;")}" />
       <div class="section-header" style="margin-top:10px;">
         <h2>${secHeading}</h2>
-        ${listItems.length ? `<button class="organize-btn" id="toggleExpandAllBtn">${expandAllExtra ? "Collapse All" : "Expand All"}</button>` : ""}
+        <div class="section-actions">
+          ${sortBtnHtml}
+          ${listItems.length ? `<button class="organize-btn" id="toggleExpandAllBtn">${expandAllExtra ? "Collapse All" : "Expand All"}</button>` : ""}
+        </div>
       </div>
       ${rows || `<div class="empty-hint" style="text-align:center; padding:14px;">No metrics match "${drillQuery}".</div>`}
     `;
@@ -965,6 +980,11 @@ function renderDrillDownView(container, catKey, selDate) {
   container.querySelectorAll("[data-load-mode]").forEach((btn) => {
     btn.onclick = () => { activityLoadMode = btn.dataset.loadMode; renderOverviewTab(); };
   });
+
+  const sortBtn = document.getElementById("toggleNutrSortBtn");
+  if (sortBtn) {
+    sortBtn.onclick = () => { nutrSortMode = nutrSortMode === "lowest" ? "default" : "lowest"; renderOverviewTab(); };
+  }
 
   const exclBtn = document.getElementById("toggleExclTodayBtn");
   if (exclBtn) exclBtn.onclick = () => { excludeToday = !excludeToday; renderOverviewTab(); };

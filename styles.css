@@ -834,3 +834,85 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .bb-num-up { color: #86efac; margin-bottom: 2px; }
 .bb-num-dn { color: #fdba74; margin-top: 2px; }
 .bar-day-goal-tick { position: absolute; left: 2px; right: 2px; border-top: 1.5px solid rgba(248, 250, 252, 0.72); pointer-events: none; z-index: 3; }
+/* Wave 3: Nutrition Suite (#21-#26) */
+.eb-bar-up {
+  width: 100%; max-width: 26px; background: var(--orange); border-radius: 4px 4px 1px 1px; min-height: 3px;
+}
+.eb-bar-dn {
+  width: 100%; max-width: 26px; background: var(--accent); border-radius: 1px 1px 4px 4px; min-height: 3px;
+}
+.eb-num-up { font-size: 8.5px; font-weight: 700; color: #fdba74; margin-bottom: 2px; white-space: nowrap; }
+.eb-num-dn { font-size: 8.5px; font-weight: 700; color: #7dd3fc; margin-top: 2px; white-space: nowrap; }
+.eb-unlogged { width: 4px; height: 4px; border-radius: 50%; background: rgba(148, 163, 184, 0.25); margin-top: 2px; }
+
+/* Weekly / Period Macro Bank (#22) */
+.bank-list { display: flex; flex-direction: column; gap: 9px; }
+.bank-track {
+  position: relative; height: 9px; border-radius: 999px; background: rgba(148, 163, 184, 0.16);
+}
+.bank-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+.bank-fill.tier-red { background: var(--red); }
+.bank-fill.tier-yellow { background: var(--orange); }
+.bank-fill.tier-green { background: var(--green); }
+.bank-fill.tier-gold { background: var(--green); border: 1.5px solid var(--gold); }
+.bank-pace-tick {
+  position: absolute; top: -3px; bottom: -3px; width: 2px;
+  background: rgba(248, 250, 252, 0.78); z-index: 2; pointer-events: none;
+}
+
+/* Derived Density Ratios (#26) */
+.density-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.density-tile {
+  background: rgba(15, 23, 42, 0.62); border: 1px solid rgba(51, 65, 85, 0.7);
+  border-radius: 10px; padding: 9px 7px; text-align: center;
+}
+.density-k { font-size: 10.5px; color: var(--muted); }
+.density-v { font-size: 16px; font-weight: 700; color: var(--text); margin: 3px 0 4px; }
+.density-s {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--muted);
+}
+
+/* Composite Nutrition Scores (#24) */
+.nutr-score-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.nutr-score-tile {
+  background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(51, 65, 85, 0.68);
+  border-radius: 12px; padding: 9px 5px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+}
+.nutr-ring-wrap { position: relative; width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; }
+.nutr-ring-svg { width: 50px; height: 50px; transform: rotate(-90deg); overflow: visible; }
+.nutr-ring-pct { position: absolute; font-size: 11px; font-weight: 700; color: var(--text); }
+.nutr-ring-lbl { font-size: 11px; font-weight: 700; color: var(--text); text-align: center; }
+.nutr-ring-sub { font-size: 9.5px; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* Nutrient Balance Ratio Dials (#23) */
+.ratio-list { display: flex; flex-direction: column; gap: 11px; }
+.ratio-track {
+  position: relative; height: 9px; border-radius: 999px; background: rgba(148, 163, 184, 0.16);
+}
+.ratio-zone {
+  position: absolute; top: 0; bottom: 0; border-radius: 999px;
+  background: rgba(34, 197, 94, 0.42); border: 1px solid rgba(34, 197, 94, 0.78);
+}
+.ratio-needle {
+  position: absolute; top: -3px; width: 6px; height: 15px; border-radius: 3px;
+  transform: translateX(-50%); border: 1.5px solid #0f172a; z-index: 2;
+}
+.ratio-needle.tier-green { background: #86efac; box-shadow: 0 0 6px rgba(34, 197, 94, 0.9); }
+.ratio-needle.tier-yellow { background: var(--orange); box-shadow: 0 0 6px rgba(249, 115, 22, 0.9); }
+.ratio-needle.tier-red { background: var(--red); box-shadow: 0 0 6px rgba(239, 68, 68, 0.9); }
+.ratio-sub {
+  display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 4px;
+}
+
+/* Micronutrient RDA Progress Bars (#25) */
+.rda-bar-wrap { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.rda-track {
+  flex: 1; height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); overflow: hidden;
+}
+.rda-fill { height: 100%; border-radius: 999px; }
+.rda-fill.tier-red { background: var(--red); }
+.rda-fill.tier-yellow { background: var(--orange); }
+.rda-fill.tier-green { background: var(--green); }
+.rda-fill.tier-gold { background: var(--green); border: 1px solid var(--gold); }
+.rda-fill.tier-info { background: var(--accent); }
+.rda-pct { font-size: 10px; font-weight: 700; white-space: nowrap; }
