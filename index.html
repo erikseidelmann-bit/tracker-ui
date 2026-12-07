@@ -154,6 +154,16 @@
       <input type="text" id="cfgRepo" placeholder="personal_tracker" />
       <label>Fine-Grained Personal Access Token</label>
       <input type="password" id="cfgToken" placeholder="github_pat_..." />
+      <div class="settings-divider"></div>
+      <h4 style="margin:0 0 4px; font-size:14px;">Cronometer CSV Import</h4>
+      <div class="source-sub" style="margin-bottom:8px; line-height:1.38;">
+        Export <b>Daily Summary</b> (<code>dailysummary.csv</code>) from Cronometer and upload here. New dates merge safely with your existing history.
+      </div>
+      <div class="crono-upload-row">
+        <input type="file" id="cronoFileInput" accept=".csv,text/csv" />
+        <button type="button" class="organize-btn active" id="uploadCronoBtn">Upload & Merge</button>
+      </div>
+      <div class="source-sub" id="cronoUploadStatus" style="margin-top:6px; min-height:16px; line-height:1.35;"></div>
       <div class="modal-actions">
         <button style="background:#334155;color:#fff;" id="closeSettings">Cancel</button>
         <button style="background:#38bdf8;color:#0f172a;" id="saveSettings">Save & Sync</button>
@@ -179,6 +189,7 @@
   </div>
 
   <script type="module">
+    import { uploadCronometerCSV } from "./js/state.js";
     import {
       state, config, appView, saveConfig, onChange, localDateStr,
       syncWithGitHub, captureTodayLocation, setCurrentDate
@@ -256,10 +267,44 @@
       document.getElementById("cfgOwner").value = config.owner;
       document.getElementById("cfgRepo").value = config.repo;
       document.getElementById("cfgToken").value = config.token;
+      const stEl = document.getElementById("cronoUploadStatus"); if (stEl) { stEl.textContent = ""; stEl.className = "source-sub"; }
       settingsModal.classList.add("open");
     }
     document.getElementById("settingsBtn").onclick = openSettings;
     document.getElementById("closeSettings").onclick = () => settingsModal.classList.remove("open");
+    document.getElementById("uploadCronoBtn").onclick = async () => {
+      const fileInp = document.getElementById("cronoFileInput");
+      const statusEl = document.getElementById("cronoUploadStatus");
+      const btn = document.getElementById("uploadCronoBtn");
+      const file = fileInp.files && fileInp.files[0];
+      if (!file) {
+        statusEl.className = "source-sub crono-err";
+        statusEl.textContent = "Choose a Cronometer dailysummary.csv file first.";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "Uploading...";
+      statusEl.className = "source-sub";
+      statusEl.textContent = "Merging with existing history on GitHub...";
+      try {
+        const text = await file.text();
+        const res = await uploadCronometerCSV(text, {
+          owner: document.getElementById("cfgOwner").value.trim(),
+          repo: document.getElementById("cfgRepo").value.trim(),
+          token: document.getElementById("cfgToken").value.trim()
+        });
+        statusEl.className = "source-sub crono-ok";
+        statusEl.textContent = `✓ Merged ${res.added} new & ${res.updated} updated days (${res.total} total through ${res.latestDate}). Rebuild triggered — tap Sync in ~45s.`;
+        fileInp.value = "";
+      } catch (err) {
+        statusEl.className = "source-sub crono-err";
+        statusEl.textContent = `Upload failed: ${err.message || err}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Upload & Merge";
+      }
+    };
+
     document.getElementById("saveSettings").onclick = () => {
       saveConfig({
         owner: document.getElementById("cfgOwner").value.trim(),

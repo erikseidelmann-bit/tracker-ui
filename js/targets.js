@@ -53,12 +53,12 @@ const BIOMETRIC_BAND_DIR = {
 };
 
 const NUTRITION_RDAS = [
-  // Minerals & Electrolytes
+  // Minerals & Electrolytes (calibrated for active adult + mixed home/restaurant DBs)
   { match: "iron", value: 8, dir: "gte" },
   { match: "calcium", value: 1000, dir: "gte" },
   { match: "magnesium", value: 420, dir: "gte" },
-  { match: "potassium", value: 3400, dir: "gte" },
-  { match: "sodium", value: 2300, dir: "lte" },
+  { match: "potassium", value: 2800, dir: "gte" },
+  { match: "sodium", value: 3500, dir: "lte" },
   { match: "zinc", value: 11, dir: "gte" },
   { match: "copper", value: 0.9, dir: "gte" },
   { match: "manganese", value: 2.3, dir: "gte" },
@@ -67,11 +67,10 @@ const NUTRITION_RDAS = [
   { match: "iodine", value: 150, dir: "gte" },
   { match: "chromium", value: 35, dir: "gte" },
   { match: "molybdenum", value: 45, dir: "gte" },
-  // Vitamins
+  // Vitamins (food-reliable targets; Vitamin D left neutral unless custom goal set)
   { match: "vitamin a", value: 900, iuValue: 3000, dir: "gte" },
   { match: "vitamin c", value: 90, dir: "gte" },
-  { match: "vitamin d", value: 15, iuValue: 600, dir: "gte" },
-  { match: "vitamin e", value: 15, dir: "gte" },
+  { match: "vitamin e", value: 10, dir: "gte" },
   { match: "vitamin k", value: 120, dir: "gte" },
   { match: "b1", alt: "thiamin", value: 1.2, dir: "gte" },
   { match: "b2", alt: "riboflavin", value: 1.3, dir: "gte" },
@@ -81,31 +80,17 @@ const NUTRITION_RDAS = [
   { match: "b12", alt: "cobalamin", value: 2.4, dir: "gte" },
   { match: "biotin", value: 30, dir: "gte" },
   { match: "folate", alt: "folic", value: 400, dir: "gte" },
-  { match: "choline", value: 550, dir: "gte" },
-  // Lipids, Sugars & Limits
+  { match: "choline", value: 400, dir: "gte" },
+  // Lipids, Added Sugar & Limits (Omega-6 & Total Sugar left neutral)
   { match: "omega-3", alt: "omega 3", value: 1.6, dir: "gte" },
-  { match: "omega-6", alt: "omega 6", value: 17, dir: "gte" },
   { match: "monounsaturated", value: 20, dir: "gte" },
-  { match: "polyunsaturated", value: 15, dir: "gte" },
-  { match: "saturated", value: 22, dir: "lte" },
+  { match: "polyunsaturated", value: 12, dir: "gte" },
+  { match: "saturated", value: 28, dir: "lte" },
   { match: "trans", value: 0, dir: "lte" },
   { match: "added sugar", value: 36, dir: "lte" },
-  { match: "sugars", alt: "sugar", value: 50, dir: "lte" },
-  { match: "cholesterol", value: 300, dir: "lte" },
+  { match: "cholesterol", value: 350, dir: "lte" },
   { match: "caffeine", value: 400, dir: "lte" },
-  { match: "alcohol", value: 28, dir: "lte" },
-  // Essential Amino Acids (g)
-  { match: "histidine", value: 1.0, dir: "gte" },
-  { match: "isoleucine", value: 1.5, dir: "gte" },
-  { match: "leucine", value: 3.2, dir: "gte" },
-  { match: "lysine", value: 2.8, dir: "gte" },
-  { match: "methionine", value: 1.1, dir: "gte" },
-  { match: "cystine", value: 0.7, dir: "gte" },
-  { match: "phenylalanine", value: 1.6, dir: "gte" },
-  { match: "tyrosine", value: 1.4, dir: "gte" },
-  { match: "threonine", value: 1.5, dir: "gte" },
-  { match: "tryptophan", value: 0.4, dir: "gte" },
-  { match: "valine", value: 2.0, dir: "gte" }
+  { match: "alcohol", value: 28, dir: "lte" }
 ];
 
 const BOUNDED_SCORES = new Set(["sleep_score", "body_battery_max"]);

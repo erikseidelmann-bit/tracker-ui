@@ -1101,3 +1101,18 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .nudge-msg {
   font-size: 12.5px; color: var(--text); line-height: 1.48; opacity: 0.94;
 }
+
+/* Settings Modal Scroll & Cronometer CSV Uploader */
+#settingsModal .modal-card { overflow-y: auto; }
+.settings-divider {
+  height: 1px; background: rgba(51, 65, 85, 0.75); margin: 14px 0 12px; flex-shrink: 0;
+}
+.crono-upload-row {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+#cronoFileInput {
+  flex: 1; min-width: 170px; margin: 0; padding: 7px 8px; font-size: 11.5px;
+  background: var(--bg); color: var(--muted); border: 1px solid var(--border); border-radius: 10px;
+}
+.crono-ok { color: #86efac !important; font-weight: 600; }
+.crono-err { color: #fca5a5 !important; font-weight: 600; }

@@ -300,15 +300,26 @@ function renderMacroBankCard(calcDays, selDate, rangeDays) {
   const metrics = [
     { key: "calories_in", label: "Calories", unit: "kcal", def: 2600 },
     { key: "protein_g", label: "Protein", unit: "g", def: 150 },
-    { key: "fiber_g", label: "Fiber", unit: "g", def: 30 }
+    { key: "fiber_g", label: "Fiber", unit: "g", def: 28 }
   ];
+
+  const customCalGoal = state.goals && state.goals.calories_in && state.goals.calories_in.value !== null && state.goals.calories_in.value !== undefined
+    ? Number(state.goals.calories_in.value)
+    : null;
 
   const rows = metrics.map((m) => {
     const item = byKey[m.key];
-    const dailyTarget = item ? (getEffectiveGoalObj(item, selDay).value || m.def) : m.def;
     const actualSum = logged.reduce((s, w) => s + Number(w.data.v[m.key] || 0), 0);
-    const paceTarget = dailyTarget * logged.length;
-    const weekTarget = dailyTarget * 7;
+    let paceTarget, weekTarget;
+    if (m.key === "calories_in" && (customCalGoal === null || isNaN(customCalGoal))) {
+      paceTarget = logged.reduce((s, w) => s + Number(w.data.v.total_kcal || m.def), 0);
+      const avgBurn = paceTarget / Math.max(1, logged.length);
+      weekTarget = avgBurn * 7;
+    } else {
+      const dailyTarget = item ? (getEffectiveGoalObj(item, selDay).value || m.def) : m.def;
+      paceTarget = dailyTarget * logged.length;
+      weekTarget = dailyTarget * 7;
+    }
     const paceDiff = Math.round(actualSum - paceTarget);
     const ratio = paceTarget > 0 ? actualSum / paceTarget : 0;
 
@@ -466,7 +477,7 @@ function renderCompositeScoresCard(calcDays, selDate) {
     { name: "Immune", items: pickByTerms(["vitamin c", "vitamin d", "zinc", "selenium", "vitamin a", "vitamin e"]) },
     { name: "Bone Health", items: pickByTerms(["calcium", "vitamin d", "vitamin k", "magnesium", "phosphorus"]) },
     { name: "Antioxidants", items: pickByTerms(["vitamin c", "vitamin e", "selenium", "vitamin a", "zinc", "copper"]) },
-    { name: "Amino Acids", items: pickByTerms(["histidine", "isoleucine", "leucine", "lysine", "methionine", "cystine", "phenylalanine", "tyrosine", "threonine", "tryptophan", "valine"]) }
+    { name: "B-Vitamins", items: pickByTerms(["b1", "thiamin", "b2", "riboflavin", "b3", "niacin", "b5", "pantothenic", "b6", "pyridoxine", "b12", "cobalamin", "folate", "folic"]) }
   ].filter((g) => g.items.length > 0);
 
   const tiles = groups.map((g) => {
@@ -529,7 +540,7 @@ function renderRatioDialsCard(calcDays) {
       name: "Potassium : Sodium",
       a: findNutrItem(catalog, ["potassium"]),
       b: findNutrItem(catalog, ["sodium"]),
-      unit: "mg", optLow: 2.0, optHigh: 10.0, maxScale: 10.0,
+      unit: "mg", optLow: 1.0, optHigh: 3.0, maxScale: 5.0,
       lowHint: "More Potassium / less Sodium", highHint: "Add Sodium if training hard"
     },
     {

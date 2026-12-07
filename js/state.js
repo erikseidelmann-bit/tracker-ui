@@ -809,3 +809,148 @@ export function deleteExperiment(id) {
   state.experiments = state.experiments.filter((e) => e.id !== id);
   markConfigPending();
 }
+
+
+/* --- Cronometer CSV Smart-Merge Uploader (dailysummary.csv) --- */
+function parseFullCSV(text) {
+  const clean = String(text || "").replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [], cell = "", inQuotes = false;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cell += ch;
+    } else {
+      if (ch === '"') inQuotes = true;
+      else if (ch === ",") { row.push(cell); cell = ""; }
+      else if (ch === "\r") { continue; }
+      else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+      else cell += ch;
+    }
+  }
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((v) => String(v).trim() !== ""));
+}
+
+function escapeCSVCell(val) {
+  const s = val === null || val === undefined ? "" : String(val);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function normalizeCSVDate(raw) {
+  const s = String(raw || "").trim();
+  const iso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+  const us = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (us) return `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`;
+  return null;
+}
+
+export async function uploadCronometerCSV(csvText, overrides = null) {
+  const cfg = {
+    owner: (overrides?.owner || config.owner || "").trim(),
+    repo: (overrides?.repo || config.repo || "").trim(),
+    token: (overrides?.token || config.token || "").trim()
+  };
+  if (!cfg.owner || !cfg.repo || !cfg.token) {
+    throw new Error("Enter your GitHub username, repo, and token first.");
+  }
+
+  const incomingRows = parseFullCSV(csvText);
+  if (incomingRows.length < 2) {
+    throw new Error("CSV appears empty. Export Daily Summary from Cronometer.");
+  }
+
+  const inHeader = incomingRows[0].map((h) => h.trim());
+  const inDateIdx = inHeader.findIndex((h) => h.toLowerCase() === "date");
+  if (inDateIdx === -1) {
+    throw new Error("No 'Date' column found. Make sure you exported Cronometer's Daily Summary.");
+  }
+
+  // Pull existing dailysummary.csv so partial exports never erase older history
+  const remote = await ghGet(cfg, "dailysummary.csv");
+  const remoteText = remote ? (remote.content ?? remote.text ?? "") : "";
+  const remoteSha = remote ? (remote.sha || null) : null;
+  const existingRows = remoteText ? parseFullCSV(remoteText) : [];
+
+  const mergedHeaders = [];
+  const headerSeen = new Set();
+  const addHeader = (h) => {
+    const cleanH = h.trim();
+    if (!cleanH || headerSeen.has(cleanH)) return;
+    headerSeen.add(cleanH);
+    mergedHeaders.push(cleanH);
+  };
+
+  let dateHeaderName = inHeader[inDateIdx];
+  const byDate = new Map();
+
+  if (existingRows.length >= 2) {
+    const exHeader = existingRows[0].map((h) => h.trim());
+    const exDateIdx = exHeader.findIndex((h) => h.toLowerCase() === "date");
+    if (exDateIdx !== -1) {
+      dateHeaderName = exHeader[exDateIdx];
+      addHeader(dateHeaderName);
+      exHeader.forEach((h, i) => { if (i !== exDateIdx) addHeader(h); });
+      for (let r = 1; r < existingRows.length; r++) {
+        const d = normalizeCSVDate(existingRows[r][exDateIdx]);
+        if (!d) continue;
+        const rec = { [dateHeaderName]: d };
+        exHeader.forEach((h, i) => {
+          if (i !== exDateIdx) rec[h] = existingRows[r][i] ?? "";
+        });
+        byDate.set(d, rec);
+      }
+    }
+  } else {
+    addHeader(dateHeaderName);
+  }
+
+  inHeader.forEach((h, i) => { if (i !== inDateIdx) addHeader(h); });
+
+  let added = 0, updated = 0;
+  for (let r = 1; r < incomingRows.length; r++) {
+    const row = incomingRows[r];
+    const d = normalizeCSVDate(row[inDateIdx]);
+    if (!d) continue;
+    const hasData = row.some((val, i) => i !== inDateIdx && String(val ?? "").trim() !== "");
+    if (!hasData) continue;
+
+    const existed = byDate.has(d);
+    const rec = existed ? { ...byDate.get(d) } : { [dateHeaderName]: d };
+    inHeader.forEach((h, i) => {
+      if (i !== inDateIdx) rec[h] = row[i] ?? "";
+    });
+    byDate.set(d, rec);
+    if (existed) updated++;
+    else added++;
+  }
+
+  if (added === 0 && updated === 0) {
+    throw new Error("No valid nutrition rows with dates found in this CSV.");
+  }
+
+  const sortedDates = Array.from(byDate.keys()).sort();
+  const lines = [mergedHeaders.map(escapeCSVCell).join(",")];
+  sortedDates.forEach((d) => {
+    const rec = byDate.get(d);
+    lines.push(mergedHeaders.map((h) => escapeCSVCell(rec[h] ?? "")).join(","));
+  });
+
+  await ghPut(
+    cfg,
+    "dailysummary.csv",
+    lines.join("\n") + "\n",
+    remoteSha,
+    `Import Cronometer dailysummary.csv (+${added} new, ${updated} updated)`
+  );
+
+  return {
+    added,
+    updated,
+    total: sortedDates.length,
+    latestDate: sortedDates[sortedDates.length - 1]
+  };
+}
