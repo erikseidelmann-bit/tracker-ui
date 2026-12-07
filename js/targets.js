@@ -158,7 +158,7 @@ export function evaluateByNumericTarget(val, goalVal, dir = "gte", metricKey = "
     const isCrushed = kl === "stress_avg" ? ratio <= 0.55 : (v === 0 || ratio <= 0.30);
     if (isCrushed) return { tier: "gold", pct: 1, ratio, hit: true };
     if (v <= g) return { tier: "green", pct: 1, ratio, hit: true };
-    if (v <= g * 1.5) return { tier: "yellow", pct: 0.72, ratio, hit: false };
+    if (v <= g * 1.75) return { tier: "yellow", pct: 0.72, ratio, hit: false };
     return { tier: "red", pct: 0.35, ratio, hit: false };
   }
 
@@ -187,7 +187,7 @@ export function evaluateByNumericTarget(val, goalVal, dir = "gte", metricKey = "
 
   if (isGold) return { tier: "gold", pct: 1, ratio, hit: true };
   if (ratio >= 1.0) return { tier: "green", pct: 1, ratio, hit: true };
-  if (ratio >= 0.6) return { tier: "yellow", pct, ratio, hit: false };
+  if (ratio >= 0.4) return { tier: "yellow", pct, ratio, hit: false };
   return { tier: "red", pct, ratio, hit: false };
 }
 
@@ -212,7 +212,7 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
     const pct = Math.max(0.08, Math.min(1, v / 10));
     if (v >= 9) return { tier: "gold", pct, ratio: v / 10, hit: true, source: "Scale" };
     if (v >= 7) return { tier: "green", pct, ratio: v / 10, hit: true, source: "Scale" };
-    if (v >= 5) return { tier: "yellow", pct, ratio: v / 10, hit: false, source: "Scale" };
+    if (v >= 4) return { tier: "yellow", pct, ratio: v / 10, hit: false, source: "Scale" };
     return { tier: "red", pct, ratio: v / 10, hit: false, source: "Scale" };
   }
 
@@ -230,13 +230,13 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
     if (bandMode === "band") {
       const az = Math.abs(z);
       if (az <= 1.0) return { tier: "green", pct: 1, ratio: 1, hit: true, source: "30D Norm" };
-      if (az <= 1.75) return { tier: "yellow", pct: 0.72, ratio: 0.72, hit: false, source: "30D Norm" };
+      if (az <= 2.0) return { tier: "yellow", pct: 0.72, ratio: 0.72, hit: false, source: "30D Norm" };
       return { tier: "red", pct: 0.35, ratio: 0.35, hit: false, source: "30D Norm" };
     }
     const favorableZ = bandMode === "gte" ? z : -z;
     if (favorableZ >= 1.65) return { tier: "gold", pct: 1, ratio: 1.5, hit: true, source: "30D Norm" };
     if (favorableZ >= -0.75) return { tier: "green", pct: 0.9, ratio: 1, hit: true, source: "30D Norm" };
-    if (favorableZ >= -1.5) return { tier: "yellow", pct: 0.65, ratio: 0.65, hit: false, source: "30D Norm" };
+    if (favorableZ >= -1.85) return { tier: "yellow", pct: 0.65, ratio: 0.65, hit: false, source: "30D Norm" };
     return { tier: "red", pct: 0.35, ratio: 0.35, hit: false, source: "30D Norm" };
   }
 
