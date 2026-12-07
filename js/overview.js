@@ -217,6 +217,23 @@ function renderSleepStagesCompact(day) {
   `;
 }
 
+function renderDailyNudgeCard(selDate) {
+  const nudge = state.insightsData && state.insightsData.daily_nudge;
+  if (!nudge || !nudge.message) return "";
+  const todayStr = localDateStr(0);
+  if (selDate !== todayStr && selDate !== nudge.as_of_date) return "";
+  const isAI = nudge.source === "ai";
+  return `
+    <div class="nudge-card">
+      <div class="nudge-head">
+        <div class="nudge-title"><span>${nudge.icon || "✨"}</span><span>${nudge.focus_tag || "Today's Focus"}</span></div>
+        <span class="nudge-badge ${isAI ? "ai" : ""}">${isAI ? "✨ AI Coach" : "⚡ Daily Focus"}</span>
+      </div>
+      <div class="nudge-msg">${nudge.message}</div>
+    </div>
+  `;
+}
+
 function renderSummaryView(container, day, selDate) {
   const catalog = getCatalog();
   const catMap = getCatalogMap();
@@ -344,6 +361,7 @@ function renderSummaryView(container, day, selDate) {
       </div>
       <button class="organize-btn" id="openGoalsBtn">🎯 Goals & Layout</button>
     </div>
+    ${renderDailyNudgeCard(selDate)}
     ${renderReadinessCard(day, selDate, protInfo, briefExpanded)}
     <div class="hero-rings">${heroHtml}</div>
     <div class="tier-legend">
