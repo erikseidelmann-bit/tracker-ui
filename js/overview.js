@@ -3,8 +3,7 @@ import {
   getCatalog, getCatalogMap, getHeroMetrics, getOrderedCategories, isMetricOnMain,
   isDateProtected, toggleProtectedDate, getMergedDay, getBaselineStats,
   getEffectiveGoalObj, evaluateItemForDay, computeStreakForMetric,
-  shiftCurrentDate, setCurrentDate, markConfigPending
-} from "./state.js";
+  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime} from "./state.js";
 import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
 import {
   renderReadinessCard, renderVitalsModules, renderSleepModules,
@@ -218,11 +217,18 @@ function renderSleepStagesCompact(day) {
 }
 
 function renderDailyNudgeCard(selDate) {
-  const nudge = state.insightsData && state.insightsData.daily_nudge;
+  const ins = state.insightsData || {};
+  const nudge = ins.daily_nudge;
   if (!nudge || !nudge.message) return "";
   const todayStr = localDateStr(0);
   if (selDate !== todayStr && selDate !== nudge.as_of_date) return "";
   const isAI = nudge.source === "ai";
+  const meta = ins.ai_meta || {};
+  const ts = nudge.generated_at || meta.last_ai_at || ins.generated_at;
+  const model = isAI ? (nudge.model || meta.model || "") : "";
+  const metaTxt = ts
+    ? `Updated ${formatRelativeTime(ts)}${model ? ` · ${model}` : ""}`
+    : (model ? model : "");
   return `
     <div class="nudge-card">
       <div class="nudge-head">
@@ -230,6 +236,7 @@ function renderDailyNudgeCard(selDate) {
         <span class="nudge-badge ${isAI ? "ai" : ""}">${isAI ? "✨ AI Coach" : "⚡ Daily Focus"}</span>
       </div>
       <div class="nudge-msg">${nudge.message}</div>
+      ${metaTxt ? `<div class="nudge-meta">${metaTxt}</div>` : ""}
     </div>
   `;
 }

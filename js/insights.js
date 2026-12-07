@@ -1,7 +1,7 @@
 import {
   state, appView, localDateStr, formatShortDate, formatRelativeTime,
   getCatalog, getCatalogMap, getMergedDay, setCurrentDate,
-  dismissInsight, restoreInsight, isInsightDismissed, evaluateItemForDay, getBaselineStats
+  dismissInsight, restoreInsight, isInsightDismissed, evaluateItemForDay, getBaselineStats, forceAIRefresh
 } from "./state.js";
 import {
   renderPartialDriversCard, renderSynergiesCard, renderDoseResponseCard,
@@ -97,20 +97,56 @@ function computeSpearmanJS(xs, ys) {
 }
 
 /* --- Unified Brief Header (1D | 7D | 30D | 90D) --- */
+let aiRefreshBusy = false;
+let aiRefreshMsg = "";
+
 function renderBriefRangeBar(ins) {
   const labelMap = { "1d": "Daily Check-In", "7d": "Weekly Report", "30d": "Monthly Deep Dive", "90d": "Quarterly Executive Dive" };
+  const aiMeta = ins.ai_meta || {};
+  const ts = aiMeta.last_ai_at || ins.generated_at;
+  const sub = aiMeta.model
+    ? `AI updated ${formatRelativeTime(ts)} · ${aiMeta.model}`
+    : `Updated ${formatRelativeTime(ts)}`;
   return `
     <div class="brief-range-bar">
-      <div>
+      <div style="min-width:0;">
         <div class="w2-title" style="font-size:13.5px;">${labelMap[briefRange]}</div>
-        <div class="source-sub">Updated ${formatRelativeTime(ins.generated_at)}</div>
+        <div class="source-sub">${sub}</div>
       </div>
-      <div class="range-toggle">
-        <button class="range-btn ${briefRange === "1d" ? "active" : ""}" data-brief-range="1d">1D</button>
-        <button class="range-btn ${briefRange === "7d" ? "active" : ""}" data-brief-range="7d">7D</button>
-        <button class="range-btn ${briefRange === "30d" ? "active" : ""}" data-brief-range="30d">30D</button>
-        <button class="range-btn ${briefRange === "90d" ? "active" : ""}" data-brief-range="90d">90D</button>
+      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+        <button class="mini-btn ai-refresh-btn" id="forceAiRefreshBtn" ${aiRefreshBusy ? "disabled" : ""} title="Bypass freshness timers and regenerate all AI sections">${aiRefreshBusy ? "Refreshing…" : "↻ Refresh AI"}</button>
+        <div class="range-toggle">
+          <button class="range-btn ${briefRange === "1d" ? "active" : ""}" data-brief-range="1d">1D</button>
+          <button class="range-btn ${briefRange === "7d" ? "active" : ""}" data-brief-range="7d">7D</button>
+          <button class="range-btn ${briefRange === "30d" ? "active" : ""}" data-brief-range="30d">30D</button>
+          <button class="range-btn ${briefRange === "90d" ? "active" : ""}" data-brief-range="90d">90D</button>
+        </div>
       </div>
+    </div>
+    ${aiRefreshMsg ? `<div class="ai-refresh-status" id="forceAiStatus">${aiRefreshMsg}</div>` : `<div class="ai-refresh-status hidden" id="forceAiStatus"></div>`}
+  `;
+}
+
+function renderSmartTipsCard(ins) {
+  const block = ins && ins.smart_tips;
+  const tips = (block && Array.isArray(block.tips) ? block.tips : []).filter((t) => t && t.title && !isInsightDismissed(t.id));
+  if (!tips.length) return "";
+  const rows = tips.map((t) => `
+    <div class="smart-tip-item">
+      <div class="smart-tip-body">
+        <div class="smart-tip-title">${t.title}</div>
+        <div class="smart-tip-reason">${t.reason}</div>
+      </div>
+      <button class="dismiss-x" data-dismiss-id="${t.id}" data-dismiss-title="${String(t.title).replace(/"/g, "&quot;")}" data-dismiss-detail="Smart tracking tip" title="Dismiss tip">×</button>
+    </div>
+  `).join("");
+  return `
+    <div class="smart-tips-card">
+      <div class="smart-tips-head">
+        <span>💡 Worth Tracking?</span>
+        <span class="nudge-badge ai">✨ AI Tip</span>
+      </div>
+      ${rows}
     </div>
   `;
 }
@@ -619,6 +655,7 @@ export function renderInsightsTab() {
       ? [
           renderBriefRangeBar(ins),
           renderHealthReportCard(ins),
+          renderSmartTipsCard(ins),
           briefRange === "1d" ? renderExercisePlannerCard(ins) : "",
           renderRecapCard(ins),
           renderWatchlistCard(ins),
@@ -658,6 +695,28 @@ export function renderInsightsTab() {
   container.querySelectorAll("[data-brief-range]").forEach((b) => {
     b.onclick = () => { briefRange = b.dataset.briefRange; renderInsightsTab(); };
   });
+  const aiRefBtn = document.getElementById("forceAiRefreshBtn");
+  if (aiRefBtn) {
+    aiRefBtn.onclick = async () => {
+      if (aiRefreshBusy) return;
+      aiRefreshBusy = true;
+      aiRefreshMsg = "Starting forced AI refresh…";
+      renderInsightsTab();
+      try {
+        const res = await forceAIRefresh((msg) => {
+          aiRefreshMsg = msg;
+          const stEl = document.getElementById("forceAiStatus");
+          if (stEl) { stEl.textContent = msg; stEl.classList.remove("hidden"); }
+        });
+        aiRefreshMsg = res.ok ? `✓ ${res.msg}` : `⚠ ${res.msg}`;
+      } catch (err) {
+        aiRefreshMsg = `⚠ Refresh failed: ${err.message || err}`;
+      } finally {
+        aiRefreshBusy = false;
+        renderInsightsTab();
+      }
+    };
+  }
   container.querySelectorAll("[data-ctab]").forEach((b) => {
     b.onclick = () => { corrTab = b.dataset.ctab; renderInsightsTab(); };
   });
@@ -701,7 +760,7 @@ export function renderInsightsTab() {
         const f = (ins.forecaster.features || []).find((x) => x.key === k);
         const lblEl = document.getElementById(`fcVal_${k}`);
         if (lblEl && f) {
-          lblEl.textContent = f.unit === "clock" ? fmtClock(val) : (f.unit === "flag" ? (val >= 1 ? "Yes" : "No") : fmtNum(val, f.unit));
+          lblEl.textContent = f.unit === "clock" ? fmtClock(val) : (f.unit === "flag" ? (val >= 1 ? "Yes" : "No") : fmtVal(val, f.unit));
         }
         updateForecasterReadout(ins, fcSliders);
       };

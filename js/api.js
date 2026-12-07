@@ -50,8 +50,9 @@ export async function ghPut(config, path, content, sha, message) {
   if (!res.ok) throw new Error(`GitHub PUT ${path}: ${res.status}`);
 }
 
-export async function ghDispatchWorkflow(config, workflowFile, ref = "main") {
+export async function ghDispatchWorkflow(config, workflowFile, ref = "main", inputs = null) {
   const url = `https://api.github.com/repos/${config.owner}/${config.repo}/actions/workflows/${workflowFile}/dispatches`;
+  const payload = inputs ? { ref, inputs } : { ref };
   return fetch(url, {
     method: "POST",
     headers: {
@@ -59,7 +60,7 @@ export async function ghDispatchWorkflow(config, workflowFile, ref = "main") {
       Accept: "application/vnd.github+json",
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({ ref })
+    body: JSON.stringify(payload)
   });
 }
 

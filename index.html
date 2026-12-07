@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0f172a" />
   <title>Personal Tracker</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -130,6 +135,8 @@
   <!-- TAB 3: INSIGHTS -->
   <section id="view-insights" class="hidden"></section>
 
+  <footer id="aiMetaFooter" class="ai-meta-footer"></footer>
+
   <!-- Floating Sync Bar (shown on Log tab) -->
   <div class="sync-bar" id="syncBar">
     <button class="sync-btn" id="syncBtn">Sync with GitHub</button>
@@ -164,6 +171,16 @@
         <button type="button" class="organize-btn active" id="uploadCronoBtn">Upload & Merge</button>
       </div>
       <div class="source-sub" id="cronoUploadStatus" style="margin-top:6px; min-height:16px; line-height:1.35;"></div>
+      <div class="settings-divider"></div>
+      <h4 style="margin:0 0 4px; font-size:14px;">Master Data Export</h4>
+      <div class="source-sub" style="margin-bottom:8px; line-height:1.38;">
+        Download your unified daily history (Garmin, Cronometer, weather, metrics & tags) or a full backup archive.
+      </div>
+      <div class="export-btn-row">
+        <button type="button" class="organize-btn" id="exportMasterCsvBtn">⬇ Master CSV</button>
+        <button type="button" class="organize-btn active" id="exportBackupZipBtn">📦 Full Backup (.zip)</button>
+      </div>
+      <div class="source-sub" id="exportDataStatus" style="margin-top:6px; min-height:16px; line-height:1.35;"></div>
       <div class="modal-actions">
         <button style="background:#334155;color:#fff;" id="closeSettings">Cancel</button>
         <button style="background:#38bdf8;color:#0f172a;" id="saveSettings">Save & Sync</button>
@@ -189,7 +206,7 @@
   </div>
 
   <script type="module">
-    import { uploadCronometerCSV } from "./js/state.js";
+    import { uploadCronometerCSV, exportMasterCSV, exportFullBackupZip, formatRelativeTime } from "./js/state.js";
     import {
       state, config, appView, saveConfig, onChange, localDateStr,
       syncWithGitHub, captureTodayLocation, setCurrentDate
@@ -254,6 +271,22 @@
       if (tab === "log") renderLogTab();
       else if (tab === "overview") renderOverviewTab();
       else renderInsightsTab();
+      updateAiFooter();
+    }
+
+    function updateAiFooter() {
+      const el = document.getElementById("aiMetaFooter");
+      if (!el) return;
+      const ins = state.insightsData;
+      if (!ins) { el.textContent = ""; return; }
+      const meta = ins.ai_meta || {};
+      const nudge = ins.daily_nudge || {};
+      const ts = meta.last_ai_at || (nudge.source === "ai" ? nudge.generated_at : null) || ins.generated_at;
+      const model = meta.model || (nudge.source === "ai" ? nudge.model : "") || "";
+      if (!ts) { el.textContent = ""; return; }
+      const d = new Date(ts);
+      const exact = isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      el.textContent = `Last AI update: ${formatRelativeTime(ts)}${exact ? ` (${exact})` : ""}${model ? ` · ${model}` : ""}`;
     }
 
     function switchTab(tab) {
@@ -272,6 +305,45 @@
     }
     document.getElementById("settingsBtn").onclick = openSettings;
     document.getElementById("closeSettings").onclick = () => settingsModal.classList.remove("open");
+    const readModalCfg = () => ({
+      owner: document.getElementById("cfgOwner").value.trim(),
+      repo: document.getElementById("cfgRepo").value.trim(),
+      token: document.getElementById("cfgToken").value.trim()
+    });
+    document.getElementById("exportMasterCsvBtn").onclick = async () => {
+      const btn = document.getElementById("exportMasterCsvBtn");
+      const stEl = document.getElementById("exportDataStatus");
+      btn.disabled = true;
+      stEl.className = "source-sub";
+      stEl.textContent = "Fetching master_daily.csv from GitHub…";
+      try {
+        const res = await exportMasterCSV(readModalCfg());
+        stEl.className = "source-sub crono-ok";
+        stEl.textContent = `✓ Downloaded ${res.filename} (${res.rows} days).`;
+      } catch (err) {
+        stEl.className = "source-sub crono-err";
+        stEl.textContent = `Export failed: ${err.message || err}`;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    document.getElementById("exportBackupZipBtn").onclick = async () => {
+      const btn = document.getElementById("exportBackupZipBtn");
+      const stEl = document.getElementById("exportDataStatus");
+      btn.disabled = true;
+      stEl.className = "source-sub";
+      stEl.textContent = "Packaging full backup archive from GitHub…";
+      try {
+        const res = await exportFullBackupZip(readModalCfg());
+        stEl.className = "source-sub crono-ok";
+        stEl.textContent = `✓ Downloaded ${res.filename} (${res.count} files).`;
+      } catch (err) {
+        stEl.className = "source-sub crono-err";
+        stEl.textContent = `Backup failed: ${err.message || err}`;
+      } finally {
+        btn.disabled = false;
+      }
+    };
     document.getElementById("uploadCronoBtn").onclick = async () => {
       const fileInp = document.getElementById("cronoFileInput");
       const statusEl = document.getElementById("cronoUploadStatus");

@@ -413,16 +413,44 @@ export function renderArchetypesCard(ins) {
    ============================================================================ */
 export function renderForecasterCard(ins, sliderState) {
   const fc = ins.forecaster;
-  if (!fc || !fc.features || !fc.features.length) return "";
+  if (!fc || !fc.features || !fc.features.length || !fc.targets || !Object.keys(fc.targets).length) return "";
   if (fc.data_status && fc.data_status.state === "warming_up") {
-    return warmingBlockHtml("🔮 Tomorrow What-If Forecaster", "Simulates tomorrow's Sleep, HRV & Energy from tonight's choices", fc.data_status);
+    return warmingBlockHtml("🔮 Tomorrow What-If Forecaster", "Simulates tomorrow's Sleep, HRV & Mood from tonight's choices", fc.data_status);
   }
 
-  fc.features.forEach((f) => {
+  const targetKeys = Object.keys(fc.targets);
+  const activeFeatures = fc.features.filter((f) =>
+    targetKeys.some((tk) => {
+      const w = fc.targets[tk] && fc.targets[tk].weights && fc.targets[tk].weights[f.key];
+      return w !== undefined && Math.abs(Number(w)) > 1e-6;
+    })
+  );
+  const shownFeatures = activeFeatures.length ? activeFeatures : fc.features;
+  const inactiveLabels = fc.features
+    .filter((f) => !shownFeatures.includes(f))
+    .map((f) => f.label);
+
+  shownFeatures.forEach((f) => {
     if (sliderState[f.key] === undefined) sliderState[f.key] = f.default_val;
   });
 
-  const slidersHtml = fc.features.map((f) => {
+  const targetLabels = {
+    sleep_score: "Sleep Score",
+    hrv: "HRV",
+    energy: "Energy",
+    mood: "Mood",
+    readiness: "Readiness"
+  };
+
+  const tilesHtml = targetKeys.map((ok) => `
+    <div class="density-tile">
+      <div class="density-k">${targetLabels[ok] || ok}</div>
+      <div class="density-v" id="fcPred_${ok}">—</div>
+      <div class="density-s" id="fcDelta_${ok}">—</div>
+    </div>
+  `).join("");
+
+  const slidersHtml = shownFeatures.map((f) => {
     const val = sliderState[f.key];
     const disp = f.unit === "clock" ? fmtClock(val) : (f.unit === "flag" ? (val >= 1 ? "Yes" : "No") : fmtNum(val, f.unit));
     return `
@@ -436,6 +464,10 @@ export function renderForecasterCard(ins, sliderState) {
     `;
   }).join("");
 
+  const inactiveNote = inactiveLabels.length
+    ? `<div class="source-sub" style="margin-top:8px; font-size:11px; opacity:0.8;">Waiting for more logged variance to enter model: ${inactiveLabels.join(", ")}</div>`
+    : "";
+
   return `
     <div class="w2-card">
       <div class="w2-head">
@@ -445,12 +477,11 @@ export function renderForecasterCard(ins, sliderState) {
         </div>
         <button class="mini-btn" id="fcResetBtn">Reset</button>
       </div>
-      <div class="density-grid" id="fcPredictions" style="margin-bottom:10px;">
-        <div class="density-tile"><div class="density-k">Sleep Score</div><div class="density-v" id="fcPred_sleep_score">—</div><div class="density-s" id="fcDelta_sleep_score">—</div></div>
-        <div class="density-tile"><div class="density-k">HRV</div><div class="density-v" id="fcPred_hrv">—</div><div class="density-s" id="fcDelta_hrv">—</div></div>
-        <div class="density-tile"><div class="density-k">Energy</div><div class="density-v" id="fcPred_energy">—</div><div class="density-s" id="fcDelta_energy">—</div></div>
+      <div class="density-grid" id="fcPredictions" style="margin-bottom:10px; grid-template-columns:repeat(${Math.min(3, targetKeys.length)}, 1fr);">
+        ${tilesHtml}
       </div>
       ${slidersHtml}
+      ${inactiveNote}
     </div>
   `;
 }
@@ -458,12 +489,18 @@ export function renderForecasterCard(ins, sliderState) {
 export function updateForecasterReadout(ins, sliderState) {
   const fc = ins && ins.forecaster;
   if (!fc || !fc.targets) return;
-  const bounds = { sleep_score: [35, 100, ""], hrv: [15, 140, " ms"], energy: [1, 10, "/10"] };
+  const bounds = {
+    sleep_score: [35, 100, ""],
+    hrv: [15, 140, " ms"],
+    energy: [1, 10, "/10"],
+    mood: [1, 10, "/10"],
+    readiness: [1, 100, ""]
+  };
 
   Object.entries(fc.targets).forEach(([ok, t]) => {
     let pred = Number(t.y_mean);
     Object.entries(t.weights || {}).forEach(([fk, w]) => {
-      if (sliderState[fk] !== undefined && t.means[fk] !== undefined) {
+      if (sliderState[fk] !== undefined && t.means && t.means[fk] !== undefined) {
         pred += Number(w) * (Number(sliderState[fk]) - Number(t.means[fk]));
       }
     });
@@ -472,9 +509,10 @@ export function updateForecasterReadout(ins, sliderState) {
     const delta = pred - Number(t.y_mean);
     const predEl = document.getElementById(`fcPred_${ok}`);
     const delEl = document.getElementById(`fcDelta_${ok}`);
-    if (predEl) predEl.textContent = `${ok === "energy" ? pred.toFixed(1) : Math.round(pred)}${u}`;
+    const isScale = ok === "energy" || ok === "mood";
+    if (predEl) predEl.textContent = `${isScale ? pred.toFixed(1) : Math.round(pred)}${u}`;
     if (delEl) {
-      const cls = delta >= 0.3 ? "tier-txt-green" : (delta <= -0.3 ? "tier-txt-yellow" : "");
+      const cls = delta >= 0.25 ? "tier-txt-green" : (delta <= -0.25 ? "tier-txt-yellow" : "");
       delEl.innerHTML = `<span class="${cls}">${delta >= 0 ? "+" : ""}${delta.toFixed(1)} vs avg</span>`;
     }
   });

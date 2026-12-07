@@ -954,3 +954,173 @@ export async function uploadCronometerCSV(csvText, overrides = null) {
     latestDate: sortedDates[sortedDates.length - 1]
   };
 }
+
+
+/* --- Manual Force AI Refresh (dispatches rebuild_master.yml with force_ai_refresh) --- */
+export async function forceAIRefresh(onStatus) {
+  if (!config.token) return { ok: false, msg: "Add your GitHub token in Settings first." };
+  if (!navigator.onLine) return { ok: false, msg: "Offline — reconnect to refresh AI insights." };
+
+  const emit = (m) => { if (onStatus) onStatus(m); };
+  emit("Triggering fresh AI analysis on GitHub Actions…");
+  if (state.pendingDates.length || state.pendingLocationDates.length || state.configPending) {
+    await syncWithGitHub();
+  }
+  const prevGen = state.insightsData ? state.insightsData.generated_at : null;
+  const res = await ghDispatchWorkflow(config, "rebuild_master.yml", "main", { force_ai_refresh: true });
+  if (res.status === 403) {
+    return { ok: false, msg: "Permission needed: enable Actions (Read & write) on your GitHub token." };
+  }
+  if (!res.ok) return { ok: false, msg: `AI refresh dispatch failed (${res.status})` };
+
+  emit("AI workflow running (~25–45s) — waiting for updated reports…");
+  for (let i = 0; i < 18; i++) {
+    await new Promise((r) => setTimeout(r, 6000));
+    await refreshCloudArtifacts();
+    const nextGen = state.insightsData ? state.insightsData.generated_at : null;
+    if (nextGen && nextGen !== prevGen) {
+      return { ok: true, msg: "Fresh AI reports, coach nudge & smart tips synced." };
+    }
+  }
+  return { ok: true, msg: "Still wrapping up on GitHub Actions — tap Sync in a moment to pull the new AI reports." };
+}
+
+/* --- Master Data Export (Consolidated CSV + Zero-Dependency ZIP Bundle) --- */
+function triggerBrowserDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function buildStoredZipBlob(entries) {
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (bytes) => {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  };
+
+  const enc = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBytes = enc.encode(entry.name);
+    const dataBytes = enc.encode(entry.content);
+    const crc = crc32(dataBytes);
+    const sz = dataBytes.length;
+
+    const lfh = new ArrayBuffer(30);
+    const lv = new DataView(lfh);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint16(10, 0, true);
+    lv.setUint16(12, 0, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, sz, true);
+    lv.setUint32(22, sz, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+
+    localParts.push(new Uint8Array(lfh), nameBytes, dataBytes);
+
+    const cdh = new ArrayBuffer(46);
+    const cv = new DataView(cdh);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, sz, true);
+    cv.setUint32(24, sz, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+
+    centralParts.push(new Uint8Array(cdh), nameBytes);
+    offset += 30 + nameBytes.length + sz;
+  }
+
+  const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+  const eocd = new ArrayBuffer(22);
+  const ev = new DataView(eocd);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  return new Blob([...localParts, ...centralParts, new Uint8Array(eocd)], { type: "application/zip" });
+}
+
+function resolveExportCfg(overrideCfg) {
+  const cfg = {
+    owner: (overrideCfg && overrideCfg.owner) || config.owner,
+    repo: (overrideCfg && overrideCfg.repo) || config.repo,
+    token: (overrideCfg && overrideCfg.token) || config.token
+  };
+  if (!cfg.owner || !cfg.repo || !cfg.token) {
+    throw new Error("Enter your GitHub username, repo, and token above first.");
+  }
+  return cfg;
+}
+
+export async function exportMasterCSV(overrideCfg) {
+  const cfg = resolveExportCfg(overrideCfg);
+  const res = await ghGet(cfg, "master_daily.csv");
+  if (!res.content || !res.content.trim()) throw new Error("master_daily.csv not found in repo.");
+  const today = localDateStr(0);
+  const filename = `personal_tracker_master_${today}.csv`;
+  triggerBrowserDownload(new Blob([res.content], { type: "text/csv;charset=utf-8" }), filename);
+  const rows = Math.max(0, res.content.trim().split(/\r?\n/).length - 1);
+  return { filename, rows };
+}
+
+export async function exportFullBackupZip(overrideCfg) {
+  const cfg = resolveExportCfg(overrideCfg);
+  const paths = [
+    "master_daily.csv",
+    "garmin_activities.csv",
+    "manual_metrics.csv",
+    "manual_tags.csv",
+    "ui_config.json",
+    "insights_data.json"
+  ];
+  const fetched = await Promise.all(paths.map(async (p) => {
+    try {
+      const r = await ghGet(cfg, p);
+      return r.content && r.content.trim() ? { name: p, content: r.content } : null;
+    } catch (_) {
+      return null;
+    }
+  }));
+  const entries = fetched.filter(Boolean);
+  if (!entries.length) throw new Error("No data files found to export.");
+  const today = localDateStr(0);
+  const filename = `personal_tracker_backup_${today}.zip`;
+  triggerBrowserDownload(buildStoredZipBlob(entries), filename);
+  return { filename, count: entries.length, files: entries.map((e) => e.name) };
+}

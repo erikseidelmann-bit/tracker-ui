@@ -1116,3 +1116,40 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 }
 .crono-ok { color: #86efac !important; font-weight: 600; }
 .crono-err { color: #fca5a5 !important; font-weight: 600; }
+
+
+/* Phase 1: AI Attribution Footer, Coach Meta, Refresh AI, Smart Tips & Export */
+.nudge-meta {
+  margin-top: 7px; font-size: 10.5px; color: var(--muted); opacity: 0.78;
+}
+.ai-meta-footer {
+  max-width: 680px; margin: 14px auto 96px; padding: 0 16px;
+  text-align: center; font-size: 11px; color: var(--muted); opacity: 0.65;
+  letter-spacing: 0.01em;
+}
+.ai-refresh-btn {
+  border-color: rgba(56, 189, 248, 0.35); color: #7dd3fc;
+}
+.ai-refresh-btn:disabled { opacity: 0.55; cursor: wait; }
+.ai-refresh-status {
+  font-size: 11.5px; color: var(--muted); background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(51, 65, 85, 0.7); border-radius: 9px;
+  padding: 6px 10px; margin: -4px 0 10px; line-height: 1.38;
+}
+.smart-tips-card {
+  background: rgba(30, 41, 59, 0.62); border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 14px; padding: 10px 12px; margin-bottom: 12px;
+}
+.smart-tips-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12.5px; font-weight: 700; color: var(--text); margin-bottom: 7px;
+}
+.smart-tip-item {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  background: rgba(15, 23, 42, 0.52); border: 1px solid rgba(51, 65, 85, 0.65);
+  border-radius: 10px; padding: 8px 10px; margin-top: 6px;
+}
+.smart-tip-item:first-of-type { margin-top: 0; }
+.smart-tip-title { font-size: 12.5px; font-weight: 700; color: var(--text); margin-bottom: 2px; }
+.smart-tip-reason { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.export-btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
