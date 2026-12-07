@@ -90,6 +90,7 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   heroMetrics: [...DEFAULT_HERO_METRICS],
   categoryOrder: OVERVIEW_CATEGORIES.map((c) => c.key),
   protectedDates: [],
+  dismissedInsights: [],
   metricsByDate: {},
   tagsByDate: {},
   locationsByDate: {},
@@ -180,6 +181,7 @@ export function normalizeConfig() {
   allCatKeys.forEach((k) => { if (!state.categoryOrder.includes(k)) state.categoryOrder.push(k); });
 
   if (!Array.isArray(state.protectedDates)) state.protectedDates = [];
+  if (!Array.isArray(state.dismissedInsights)) state.dismissedInsights = [];
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
   if (!Array.isArray(state.pendingDates)) state.pendingDates = [];
@@ -253,6 +255,26 @@ export function isDateProtected(dateStr) {
     }
   }
   return { protected: false, manual: false, reason: "" };
+}
+
+
+/* --- Dismissed / False Insights Triage --- */
+export function isInsightDismissed(id) {
+  if (!Array.isArray(state.dismissedInsights)) return false;
+  return state.dismissedInsights.some((d) => (typeof d === "string" ? d : d.id) === id);
+}
+
+export function dismissInsight(id, title = "", detail = "") {
+  if (!id || isInsightDismissed(id)) return;
+  if (!Array.isArray(state.dismissedInsights)) state.dismissedInsights = [];
+  state.dismissedInsights.unshift({ id, title, detail, at: localDateStr(0) });
+  markConfigPending();
+}
+
+export function restoreInsight(id) {
+  if (!Array.isArray(state.dismissedInsights)) return;
+  state.dismissedInsights = state.dismissedInsights.filter((d) => (typeof d === "string" ? d : d.id) !== id);
+  markConfigPending();
 }
 
 export function toggleProtectedDate(dateStr) {
@@ -697,7 +719,8 @@ export async function syncWithGitHub(onNeedSettings) {
         mainMetrics: state.mainMetrics,
         heroMetrics: state.heroMetrics,
         categoryOrder: state.categoryOrder,
-        protectedDates: state.protectedDates
+        protectedDates: state.protectedDates,
+        dismissedInsights: state.dismissedInsights
       }, null, 2) + "\n";
       await ghPut(config, "ui_config.json", payload, remoteUi.sha, "Update ui_config.json from tracker UI");
       state.configPending = false;
@@ -718,6 +741,7 @@ export async function syncWithGitHub(onNeedSettings) {
         if (Array.isArray(parsed.heroMetrics) && parsed.heroMetrics.length === 4) state.heroMetrics = parsed.heroMetrics;
         if (Array.isArray(parsed.categoryOrder) && parsed.categoryOrder.length) state.categoryOrder = parsed.categoryOrder;
         if (Array.isArray(parsed.protectedDates)) state.protectedDates = parsed.protectedDates;
+        if (Array.isArray(parsed.dismissedInsights)) state.dismissedInsights = parsed.dismissedInsights;
       } catch (_) {}
     }
 
