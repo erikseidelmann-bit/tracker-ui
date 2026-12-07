@@ -445,7 +445,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .all-row.tier-red { border-left-color: var(--red); }
 .all-row.tier-yellow { border-left-color: var(--orange); }
 .all-row.tier-green { border-left-color: var(--green); }
-.all-row.tier-gold { border-left-color: var(--gold); }
+.all-row.tier-gold { border-left-color: var(--green); }
 .all-row.tier-info { border-left-color: var(--accent); }
 .all-row-head {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -833,3 +833,4 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 }
 .bb-num-up { color: #86efac; margin-bottom: 2px; }
 .bb-num-dn { color: #fdba74; margin-top: 2px; }
+.bar-day-goal-tick { position: absolute; left: 2px; right: 2px; border-top: 1.5px solid rgba(248, 250, 252, 0.72); pointer-events: none; z-index: 3; }

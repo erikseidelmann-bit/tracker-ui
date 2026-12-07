@@ -267,7 +267,7 @@ function renderSummaryView(container, day, selDate) {
   let scoreCls = "tier-info";
   if (dailyScore.total > 0) {
     const pct = dailyScore.hit / dailyScore.total;
-    if (pct >= 0.9) scoreCls = "tier-gold";
+    if (pct >= 1.0) scoreCls = "tier-gold";
     else if (pct >= 0.7) scoreCls = "tier-green";
     else if (pct >= 0.45) scoreCls = "tier-yellow";
     else scoreCls = "tier-red";
@@ -535,8 +535,12 @@ function renderSeparatedBars(slots, maxVal, refTarget, refDir, item, dense = fal
     const hPct = s.val !== null ? Math.max(4, Math.min(100, (s.val / maxVal) * 100)) : 3;
     const floatLbl = showFloats && s.floatText ? `<span class="bar-val-float">${s.floatText}</span>` : "";
     const dimCls = s.isDimmed ? "is-dimmed" : "";
+    const tickHtml = s.dayTarget != null && s.dayTarget > 0
+      ? `<div class="bar-day-goal-tick" style="bottom:${Math.min(96, (s.dayTarget / maxVal) * 100).toFixed(1)}%"></div>`
+      : "";
     return `
       <div class="bar-slot clickable" data-jump-date="${s.jumpDate}" title="${s.title}">
+        ${tickHtml}
         <div class="bar-fill tier-${s.tier} ${dimCls}" style="height:${hPct.toFixed(1)}%">${floatLbl}</div>
       </div>
     `;
@@ -566,10 +570,13 @@ function renderWeekly90DBars(item, windowDays, selDate, refTarget, refDir, baseS
     const slice = windowDays.slice(Math.max(0, i - 7), i);
     const vals = slice.map((w) => w.data.v[item.key]).filter((v) => v !== null && v !== undefined).map(Number);
     const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    const dynGs = item.dyn_key ? slice.map((w) => w.data.meta && w.data.meta[item.dyn_key]).filter((g) => g && g > 0).map(Number) : [];
+    const avgDynG = dynGs.length ? Math.round((dynGs.reduce((a, b) => a + b, 0) / dynGs.length) * 100) / 100 : null;
     weeks.unshift({
       start: slice[0].date,
       end: slice[slice.length - 1].date,
       avg,
+      avgDynG,
       n: vals.length,
       isSel: slice.some((w) => w.date === selDate),
       refDay: slice[slice.length - 1].data
@@ -584,7 +591,8 @@ function renderWeekly90DBars(item, windowDays, selDate, refTarget, refDir, baseS
   );
 
   const slots = weeks.map((wk, idx) => {
-    const fakeDay = { date: wk.end, v: { [item.key]: wk.avg }, meta: wk.refDay.meta };
+    const wkMeta = (item.dyn_key && wk.avgDynG) ? { ...wk.refDay.meta, [item.dyn_key]: wk.avgDynG } : wk.refDay.meta;
+    const fakeDay = { date: wk.end, v: { [item.key]: wk.avg }, meta: wkMeta };
     const ev = wk.avg !== null ? evaluateItemForDay(item, fakeDay, baseStats) : { tier: "none" };
     return {
       val: wk.avg,
@@ -692,24 +700,31 @@ function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omitt
       return val === null || val === undefined ? null : Number(val);
     });
     const numericPlot = plotVals.filter((x) => x !== null);
+    const dayTargets = item.dyn_key ? windowDays.map((w) => getEffectiveGoalObj(item, w.data).value).filter((x) => x !== null && x > 0) : [];
     const maxVal = Math.max(
       ...numericPlot,
+      ...dayTargets.map((t) => t * 1.1),
       refTarget !== null && refTarget > 0 ? refTarget * 1.25 : 0,
       item.is_scale ? 10 : (item.is_binary ? 1 : 0.01)
     );
     const slots = windowDays.map((w, i) => {
       const v = plotVals[i];
+      const dayG = getEffectiveGoalObj(item, w.data);
+      const dayTarget = dayG.value ?? (builtin ? builtin.value : null);
+      const showDayTick = Boolean(item.dyn_key && dayTarget !== null && refTarget !== null && Math.abs(dayTarget - refTarget) > 0.01);
       const ev = evaluateItemForDay(item, w.data, baseStats);
       const isDim = omittingToday && w.date === todayStr;
+      const gNote = dayTarget !== null ? ` (${dayG.source || refSource || "Goal"}: ${fmtVal(dayTarget, item.unit)})` : "";
       return {
         val: v,
         tier: item.is_binary && v === 0 ? "yellow" : ev.tier,
         isSel: w.date === selDate,
         isDimmed: isDim,
         jumpDate: w.date,
+        dayTarget: showDayTick ? dayTarget : null,
         floatText: v !== null ? (item.is_binary ? (v >= 1 ? "✓" : "✕") : fmtCompact(v, "")) : "",
         axisLabel: windowDays.length <= 7 ? w.weekday : (i % 5 === 0 || i === windowDays.length - 1 ? String(w.dayNum) : ""),
-        title: `${w.date}: ${fmtVal(v, item.unit, item.is_binary)}${isDim ? " (in progress, excluded from avg)" : ""} · Tap to jump`
+        title: `${w.date}: ${fmtVal(v, item.unit, item.is_binary)}${gNote}${isDim ? " · excl. from avg" : ""} · Tap to jump`
       };
     });
     visualHtml = renderSeparatedBars(slots, maxVal, refTarget, refDir, item, windowDays.length >= 30, windowDays.length <= 7);

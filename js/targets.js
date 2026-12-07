@@ -5,7 +5,6 @@ export const AUTO_PROTECT_TAGS = [
   "traveling_work", "traveling_personal", "transit_day", "sick", "rest_day"
 ];
 
-// Curated clinical / sleep / nutrition targets when no custom goal is set
 const CLINICAL_TARGETS = {
   sleep_efficiency: { value: 85, dir: "gte", source: "Target" },
   deep_hours: { value: 1.25, dir: "gte", source: "Target" },
@@ -18,8 +17,6 @@ const CLINICAL_TARGETS = {
   sleep_lowest_spo2: { value: 90, dir: "gte", source: "Clinical" }
 };
 
-// Personal 30-day normal-band grading for metrics without fixed numeric targets
-// "gte" = higher than norm is better, "lte" = lower is better, "band" = inside +-1 SD is optimal
 const BIOMETRIC_BAND_DIR = {
   // Activity
   distance_km: "gte",
@@ -34,7 +31,7 @@ const BIOMETRIC_BAND_DIR = {
   sleep_avg_hr: "lte",
   sleep_avg_stress: "lte",
   sleep_avg_resp: "band",
-  // Food & Drink (macros / food water without fixed goals)
+  // Food & Drink
   carbs_g: "band",
   fat_g: "band",
   // Recovery & Vitals
@@ -55,7 +52,6 @@ const BIOMETRIC_BAND_DIR = {
   body_battery_drained: "lte"
 };
 
-// Cronometer micronutrient, electrolyte, lipid & essential amino acid RDA / AI / Upper Limits
 const NUTRITION_RDAS = [
   // Minerals & Electrolytes
   { match: "iron", value: 8, dir: "gte" },
@@ -112,6 +108,9 @@ const NUTRITION_RDAS = [
   { match: "valine", value: 2.0, dir: "gte" }
 ];
 
+const BOUNDED_SCORES = new Set(["sleep_score", "body_battery_max"]);
+const SLEEP_DURATIONS = new Set(["sleep_hours", "in_bed_hours"]);
+
 export function getBuiltinTarget(item) {
   if (!item) return null;
   if (CLINICAL_TARGETS[item.key]) return { ...CLINICAL_TARGETS[item.key] };
@@ -141,7 +140,6 @@ export function getBiometricBandMode(item) {
   const k = (item.key || "").toLowerCase();
   const lbl = (item.label || "").toLowerCase();
 
-  // Catch auto-discovered Garmin vitals/sleep columns
   if (k.includes("stress")) {
     if (k.includes("rest")) return "gte";
     if (k.includes("high") || k.includes("med") || k.includes("low")) return "lte";
@@ -152,7 +150,6 @@ export function getBiometricBandMode(item) {
   if (k.includes("bodybattery")) return k.includes("drain") ? "lte" : "gte";
   if (k.includes("heartrate")) return "band";
 
-  // Catch remaining Cronometer macro / food-water / carotenoid columns against 30D norm
   if (item.category === "food_drink" && item.key.startsWith("nutr_")) {
     if (lbl.includes("water") || lbl.includes("carotene") || lbl.includes("lycopene") || lbl.includes("lutein")) return "gte";
     return "band";
@@ -164,6 +161,7 @@ export function getBiometricBandMode(item) {
 export function evaluateByNumericTarget(val, goalVal, dir = "gte", metricKey = "", isScale = false) {
   const v = Number(val);
   const g = Number(goalVal);
+  const kl = (metricKey || "").toLowerCase();
 
   if (dir === "lte") {
     if (g <= 0) {
@@ -172,7 +170,7 @@ export function evaluateByNumericTarget(val, goalVal, dir = "gte", metricKey = "
         : { tier: "red", pct: 0.35, ratio: 2, hit: false };
     }
     const ratio = v / g;
-    const isCrushed = metricKey === "stress_avg" ? ratio <= 0.7 : (v === 0 || ratio <= 0.5);
+    const isCrushed = kl === "stress_avg" ? ratio <= 0.55 : (v === 0 || ratio <= 0.30);
     if (isCrushed) return { tier: "gold", pct: 1, ratio, hit: true };
     if (v <= g) return { tier: "green", pct: 1, ratio, hit: true };
     if (v <= g * 1.5) return { tier: "yellow", pct: 0.72, ratio, hit: false };
@@ -182,13 +180,27 @@ export function evaluateByNumericTarget(val, goalVal, dir = "gte", metricKey = "
   if (g <= 0) return { tier: "green", pct: 1, ratio: 1, hit: true };
   const ratio = v / g;
   const pct = Math.max(0, Math.min(1, ratio));
+
   if (isScale) {
     if (v >= 9) return { tier: "gold", pct: Math.min(1, v / 10), ratio, hit: true };
     if (v >= g) return { tier: "green", pct: Math.min(1, v / 10), ratio, hit: true };
     if (v >= g * 0.7) return { tier: "yellow", pct: Math.min(1, v / 10), ratio, hit: false };
     return { tier: "red", pct: Math.max(0.08, v / 10), ratio, hit: false };
   }
-  if (ratio >= 1.25) return { tier: "gold", pct: 1, ratio, hit: true };
+
+  // Metric-aware strict Gold thresholds
+  let isGold = ratio >= 1.50;
+  if (BOUNDED_SCORES.has(kl)) {
+    isGold = v >= Math.max(92, g + 12);
+  } else if (kl === "sleep_efficiency") {
+    isGold = v >= 95;
+  } else if (kl.includes("spo2")) {
+    isGold = v >= 99;
+  } else if (SLEEP_DURATIONS.has(kl)) {
+    isGold = ratio >= 1.15;
+  }
+
+  if (isGold) return { tier: "gold", pct: 1, ratio, hit: true };
   if (ratio >= 1.0) return { tier: "green", pct: 1, ratio, hit: true };
   if (ratio >= 0.6) return { tier: "yellow", pct, ratio, hit: false };
   return { tier: "red", pct, ratio, hit: false };
@@ -200,20 +212,17 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
   }
   const v = Number(val);
 
-  // 1. Binary tags
   if (item.is_binary) {
     return v >= 1
       ? { tier: "green", pct: 1, ratio: 1, hit: true, source: "Habit" }
       : { tier: "none", pct: 0, ratio: 0, hit: false, source: "Habit" };
   }
 
-  // 2. Explicit Goal (User custom, Garmin dynamic, or curated default goal)
   if (goalObj && goalObj.value !== null && goalObj.value !== undefined && !isNaN(Number(goalObj.value))) {
     const res = evaluateByNumericTarget(v, goalObj.value, goalObj.dir, item.key, item.is_scale);
     return { ...res, source: goalObj.source || "Goal", target: goalObj.value, dir: goalObj.dir };
   }
 
-  // 3. Subjective 1–10 Scale (9-10 gold, 7-8 green, 5-6 orange, 1-4 red)
   if (item.is_scale) {
     const pct = Math.max(0.08, Math.min(1, v / 10));
     if (v >= 9) return { tier: "gold", pct, ratio: v / 10, hit: true, source: "Scale" };
@@ -222,14 +231,13 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
     return { tier: "red", pct, ratio: v / 10, hit: false, source: "Scale" };
   }
 
-  // 4. Built-in Clinical / RDA Target
   const builtin = getBuiltinTarget(item);
   if (builtin) {
     const res = evaluateByNumericTarget(v, builtin.value, builtin.dir, item.key, false);
     return { ...res, source: builtin.source, target: builtin.value, dir: builtin.dir };
   }
 
-  // 5. Personal 30-Day Normal Band
+  // Personal 30-Day Normal Band (Gold requires top ~5% standout day: z >= 1.65)
   const bandMode = getBiometricBandMode(item);
   if (bandMode && baseStats && baseStats.n >= 3) {
     const sd = Math.max(baseStats.std, Math.abs(baseStats.mean) * 0.04, 0.5);
@@ -241,12 +249,11 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
       return { tier: "red", pct: 0.35, ratio: 0.35, hit: false, source: "30D Norm" };
     }
     const favorableZ = bandMode === "gte" ? z : -z;
-    if (favorableZ >= 0.85) return { tier: "gold", pct: 1, ratio: 1.25, hit: true, source: "30D Norm" };
+    if (favorableZ >= 1.65) return { tier: "gold", pct: 1, ratio: 1.5, hit: true, source: "30D Norm" };
     if (favorableZ >= -0.75) return { tier: "green", pct: 0.9, ratio: 1, hit: true, source: "30D Norm" };
     if (favorableZ >= -1.5) return { tier: "yellow", pct: 0.65, ratio: 0.65, hit: false, source: "30D Norm" };
     return { tier: "red", pct: 0.35, ratio: 0.35, hit: false, source: "30D Norm" };
   }
 
-  // 6. Pure contextual metrics (weather: temp, rain, wind, pressure, daylight)
   return { tier: "info", pct: 1, ratio: 1, hit: null, source: "" };
 }
