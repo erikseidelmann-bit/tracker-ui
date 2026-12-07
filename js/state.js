@@ -91,6 +91,7 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   categoryOrder: OVERVIEW_CATEGORIES.map((c) => c.key),
   protectedDates: [],
   dismissedInsights: [],
+  experiments: [],
   metricsByDate: {},
   tagsByDate: {},
   locationsByDate: {},
@@ -182,6 +183,7 @@ export function normalizeConfig() {
 
   if (!Array.isArray(state.protectedDates)) state.protectedDates = [];
   if (!Array.isArray(state.dismissedInsights)) state.dismissedInsights = [];
+  if (!Array.isArray(state.experiments)) state.experiments = [];
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
   if (!Array.isArray(state.pendingDates)) state.pendingDates = [];
@@ -720,7 +722,8 @@ export async function syncWithGitHub(onNeedSettings) {
         heroMetrics: state.heroMetrics,
         categoryOrder: state.categoryOrder,
         protectedDates: state.protectedDates,
-        dismissedInsights: state.dismissedInsights
+        dismissedInsights: state.dismissedInsights,
+        experiments: state.experiments
       }, null, 2) + "\n";
       await ghPut(config, "ui_config.json", payload, remoteUi.sha, "Update ui_config.json from tracker UI");
       state.configPending = false;
@@ -741,6 +744,7 @@ export async function syncWithGitHub(onNeedSettings) {
         if (Array.isArray(parsed.heroMetrics) && parsed.heroMetrics.length === 4) state.heroMetrics = parsed.heroMetrics;
         if (Array.isArray(parsed.categoryOrder) && parsed.categoryOrder.length) state.categoryOrder = parsed.categoryOrder;
         if (Array.isArray(parsed.protectedDates)) state.protectedDates = parsed.protectedDates;
+        if (Array.isArray(parsed.experiments)) state.experiments = parsed.experiments;
         if (Array.isArray(parsed.dismissedInsights)) state.dismissedInsights = parsed.dismissedInsights;
       } catch (_) {}
     }
@@ -786,4 +790,22 @@ export async function forceSyncAllSources(onStatus) {
     }
   }
   return { ok: true, msg: "Workflow is still running on GitHub Actions — tap Sync in a moment to refresh." };
+}
+/* --- N-of-1 Self-Experiments (#10) --- */
+export function addExperiment(exp) {
+  if (!Array.isArray(state.experiments)) state.experiments = [];
+  state.experiments.unshift(exp);
+  markConfigPending();
+}
+
+export function archiveExperiment(id) {
+  if (!Array.isArray(state.experiments)) return;
+  const item = state.experiments.find((e) => e.id === id);
+  if (item) { item.archived = !item.archived; markConfigPending(); }
+}
+
+export function deleteExperiment(id) {
+  if (!Array.isArray(state.experiments)) return;
+  state.experiments = state.experiments.filter((e) => e.id !== id);
+  markConfigPending();
 }
