@@ -3,7 +3,7 @@ import {
   getCatalog, getCatalogMap, getHeroMetrics, getOrderedCategories, isMetricOnMain,
   isDateProtected, toggleProtectedDate, getMergedDay, getBaselineStats,
   getEffectiveGoalObj, evaluateItemForDay, computeStreakForMetric,
-  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime} from "./state.js";
+  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh} from "./state.js";
 import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
 import {
   renderReadinessCard, renderVitalsModules, renderSleepModules,
@@ -216,6 +216,30 @@ function renderSleepStagesCompact(day) {
   `;
 }
 
+let coachRefreshBusy = false;
+let coachRefreshMsg = "";
+
+document.addEventListener("click", async (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest("#refreshCoachBtn") : null;
+  if (!btn || coachRefreshBusy) return;
+  coachRefreshBusy = true;
+  coachRefreshMsg = "Refreshing AI Coach…";
+  renderOverviewTab();
+  try {
+    const res = await forceAIRefresh("coach", (msg) => {
+      coachRefreshMsg = msg;
+      const stEl = document.getElementById("coachRefreshStatus");
+      if (stEl) { stEl.textContent = msg; stEl.classList.remove("hidden"); }
+    });
+    coachRefreshMsg = res.ok ? `✓ ${res.msg}` : `⚠ ${res.msg}`;
+  } catch (err) {
+    coachRefreshMsg = `⚠ Refresh failed: ${err.message || err}`;
+  } finally {
+    coachRefreshBusy = false;
+    renderOverviewTab();
+  }
+});
+
 function renderDailyNudgeCard(selDate) {
   const ins = state.insightsData || {};
   const nudge = ins.daily_nudge;
@@ -226,6 +250,9 @@ function renderDailyNudgeCard(selDate) {
   const meta = ins.ai_meta || {};
   const ts = nudge.generated_at || meta.last_ai_at || ins.generated_at;
   const model = isAI ? (nudge.model || meta.model || "") : "";
+  const tierCls = isAI
+    ? (nudge.model_tier_ok === false ? "ai-tier-sub" : (nudge.model_tier_ok === true ? "ai-tier-ok" : ""))
+    : "";
   const metaTxt = ts
     ? `Updated ${formatRelativeTime(ts)}${model ? ` · ${model}` : ""}`
     : (model ? model : "");
@@ -233,10 +260,14 @@ function renderDailyNudgeCard(selDate) {
     <div class="nudge-card">
       <div class="nudge-head">
         <div class="nudge-title"><span>${nudge.icon || "✨"}</span><span>${nudge.focus_tag || "Today's Focus"}</span></div>
-        <span class="nudge-badge ${isAI ? "ai" : ""}">${isAI ? "✨ AI Coach" : "⚡ Daily Focus"}</span>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button class="mini-btn ai-refresh-btn" id="refreshCoachBtn" ${coachRefreshBusy ? "disabled" : ""} title="Refresh only Overview AI Coach">${coachRefreshBusy ? "…" : "↻"}</button>
+          <span class="nudge-badge ${isAI ? "ai" : ""}">${isAI ? "✨ AI Coach" : "⚡ Daily Focus"}</span>
+        </div>
       </div>
       <div class="nudge-msg">${nudge.message}</div>
-      ${metaTxt ? `<div class="nudge-meta">${metaTxt}</div>` : ""}
+      ${coachRefreshMsg ? `<div class="nudge-status" id="coachRefreshStatus">${coachRefreshMsg}</div>` : `<div class="nudge-status hidden" id="coachRefreshStatus"></div>`}
+      ${metaTxt ? `<div class="nudge-meta ${tierCls}">${metaTxt}</div>` : ""}
     </div>
   `;
 }

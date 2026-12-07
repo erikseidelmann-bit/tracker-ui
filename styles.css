@@ -1153,3 +1153,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .smart-tip-title { font-size: 12.5px; font-weight: 700; color: var(--text); margin-bottom: 2px; }
 .smart-tip-reason { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
 .export-btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.ai-tier-ok { color: #86efac !important; opacity: 0.95 !important; }
+.ai-tier-sub { color: #fde047 !important; opacity: 0.95 !important; }
+.nudge-status { margin-top: 6px; font-size: 11px; color: #7dd3fc; line-height: 1.35; }

@@ -106,18 +106,21 @@ function renderBriefRangeBar(ins) {
   const aiMeta = ins.ai_meta || {};
   const ts = (rep && rep.generated_at) || aiMeta.last_ai_at || ins.generated_at;
   const model = (rep && rep.source === "ai" && rep.model) || aiMeta.model || "";
+  const tierCls = (rep && rep.source === "ai")
+    ? (rep.model_tier_ok === false ? "ai-tier-sub" : (rep.model_tier_ok === true ? "ai-tier-ok" : ""))
+    : "";
   const sub = model
     ? `Updated ${formatRelativeTime(ts)} · ${model}`
     : `Updated ${formatRelativeTime(ts)}`;
-  const btnLbl = aiRefreshBusy ? "Refreshing…" : `↻ Refresh ${briefRange.toUpperCase()} + Coach`;
+  const btnLbl = aiRefreshBusy ? "Refreshing…" : `↻ Refresh ${briefRange.toUpperCase()}`;
   return `
     <div class="brief-range-bar">
       <div style="min-width:0;">
         <div class="w2-title" style="font-size:13.5px;">${labelMap[briefRange]}</div>
-        <div class="source-sub">${sub}</div>
+        <div class="source-sub ${tierCls}">${sub}</div>
       </div>
       <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
-        <button class="mini-btn ai-refresh-btn" id="forceAiRefreshBtn" ${aiRefreshBusy ? "disabled" : ""} title="Regenerate ${briefRange.toUpperCase()} report and Overview AI Coach">${btnLbl}</button>
+        <button class="mini-btn ai-refresh-btn" id="forceAiRefreshBtn" ${aiRefreshBusy ? "disabled" : ""} title="Regenerate ${briefRange.toUpperCase()} report">${btnLbl}</button>
         <div class="range-toggle">
           <button class="range-btn ${briefRange === "1d" ? "active" : ""}" data-brief-range="1d">1D</button>
           <button class="range-btn ${briefRange === "7d" ? "active" : ""}" data-brief-range="7d">7D</button>
@@ -200,7 +203,7 @@ function renderHealthReportCard(ins) {
 
   const aiHint = !isAI
     ? `<div class="line-legend" style="margin-top:10px;"><span>Add <code>GEMINI_API_KEY</code> to GitHub Actions secrets to unlock AI deep-dive narratives.</span></div>`
-    : `<div class="line-legend" style="margin-top:10px;"><span>Grounded in your stats · ${rep.model || "Gemini"}</span><span>${formatRelativeTime(rep.generated_at)}</span></div>`;
+    : `<div class="line-legend ${rep.model_tier_ok === false ? "ai-tier-sub" : (rep.model_tier_ok === true ? "ai-tier-ok" : "")}" style="margin-top:10px;"><span>Grounded in your stats · ${rep.model || "Gemini"}</span><span>${formatRelativeTime(rep.generated_at)}</span></div>`;
 
   return `
     <div class="brief-card ai-report-card" style="margin-bottom:12px;">
@@ -704,7 +707,7 @@ export function renderInsightsTab() {
       if (aiRefreshBusy) return;
       aiRefreshBusy = true;
       const targetScope = briefRange;
-      aiRefreshMsg = `Starting ${targetScope.toUpperCase()} + Coach refresh…`;
+      aiRefreshMsg = `Starting ${targetScope.toUpperCase()} refresh…`;
       renderInsightsTab();
       try {
         const res = await forceAIRefresh(targetScope, (msg) => {

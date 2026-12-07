@@ -959,10 +959,12 @@ export async function uploadCronometerCSV(csvText, overrides = null) {
 /* --- Manual Force AI Refresh (dispatches rebuild_master.yml with force_ai_refresh) --- */
 export async function forceAIRefresh(scope = "all", onStatus = null) {
   if (typeof scope === "function") { onStatus = scope; scope = "all"; }
-  const cleanScope = ["1d", "7d", "30d", "90d", "all"].includes(String(scope).toLowerCase())
+  const cleanScope = ["coach", "morning", "1d", "7d", "30d", "90d", "all"].includes(String(scope).toLowerCase())
     ? String(scope).toLowerCase()
     : "all";
-  const scopeLabel = cleanScope === "all" ? "all AI sections" : `${cleanScope.toUpperCase()} + AI Coach`;
+  const scopeLabel = cleanScope === "coach"
+    ? "AI Coach"
+    : (cleanScope === "all" ? "all AI sections" : `${cleanScope.toUpperCase()} report`);
 
   if (!config.token) return { ok: false, msg: "Add your GitHub token in Settings first." };
   if (!navigator.onLine) return { ok: false, msg: "Offline — reconnect to refresh AI insights." };
