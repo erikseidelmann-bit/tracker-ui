@@ -916,3 +916,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .rda-fill.tier-gold { background: var(--green); border: 1px solid var(--gold); }
 .rda-fill.tier-info { background: var(--accent); }
 .rda-pct { font-size: 10px; font-weight: 700; white-space: nowrap; }
+
+/* Emoji Weekly Training Log */
+.bubble-cell { position: relative; }
+.activity-emoji { line-height: 1; display: inline-block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4)); }
+.activity-multi-badge {
+  position: absolute; top: 1px; right: 2px; font-size: 8.5px; font-weight: 800;
+  color: #0f172a; background: var(--accent); border-radius: 999px; padding: 0 3px; line-height: 1.3;
+}

@@ -588,30 +588,49 @@ function renderBodyBatteryCard(windowDays, calcDays, selDate, rangeDays) {
 }
 
 function renderTrainingVitalsOverlay(windowDays, selDate, rangeDays, overlayMetric = "hrv") {
-  if (rangeDays === 1) return "";
+  const srcDays = rangeDays === 1 ? getSeries(selDate, 7) : windowDays;
   const isRhr = overlayMetric === "rhr";
   const key = isRhr ? "rhr" : "hrv";
   const unit = isRhr ? "bpm" : "ms";
 
-  const W = 340, H = 122, padL = 32, padR = 8, padT = 12, padB = 22;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const toggleHtml = `
+    <div class="range-toggle">
+      <button class="range-btn ${!isRhr ? "active" : ""}" data-overlay-metric="hrv">HRV</button>
+      <button class="range-btn ${isRhr ? "active" : ""}" data-overlay-metric="rhr">RHR</button>
+    </div>
+  `;
 
-  const loads = windowDays.map((w) => computeDailyLoad(w.data));
-  const vitals = windowDays.map((w) => {
+  const loads = srcDays.map((w) => computeDailyLoad(w.data));
+  const vitals = srcDays.map((w) => {
     const v = w.data.v[key];
     return v === null || v === undefined ? null : Number(v);
   });
   const numV = vitals.filter((x) => x !== null);
   const numL = loads.filter((x) => x !== null);
-  if (numV.length < 2) return "";
 
+  if (numV.length < 2) {
+    return `
+      <div class="w2-card">
+        <div class="w2-head">
+          <div>
+            <div class="w2-title">📈 Training Load vs. ${isRhr ? "Resting HR" : "HRV"}</div>
+            <div class="w2-sub">Not enough ${isRhr ? "Resting HR" : "HRV"} readings in this window (need at least 2 days).</div>
+          </div>
+          ${toggleHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  const W = 340, H = 122, padL = 32, padR = 8, padT = 12, padB = 22;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
   const maxL = Math.max(...numL, 120);
   let minV = Math.min(...numV), maxV = Math.max(...numV);
   const span = maxV - minV;
   const pad = span > 0 ? span * 0.16 : 3;
   minV -= pad; maxV += pad;
 
-  const n = windowDays.length;
+  const n = srcDays.length;
   const stepX = plotW / Math.max(1, n);
   const xOf = (i) => padL + stepX * (i + 0.5);
   const yV = (v) => padT + (1 - (v - minV) / (maxV - minV)) * plotH;
@@ -622,7 +641,7 @@ function renderTrainingVitalsOverlay(windowDays, selDate, rangeDays, overlayMetr
     const h = Math.max(2, (l / maxL) * plotH * 0.85);
     const x = xOf(i) - barW / 2;
     const y = padT + plotH - h;
-    return `<rect class="clickable" data-jump-date="${windowDays[i].date}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="rgba(56,189,248,0.28)"><title>${windowDays[i].date}: Load ${Math.round(l)}</title></rect>`;
+    return `<rect class="clickable" data-jump-date="${srcDays[i].date}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="rgba(56,189,248,0.28)"><title>${srcDays[i].date}: Load ${Math.round(l)}</title></rect>`;
   }).join("");
 
   const segs = [];
@@ -636,14 +655,14 @@ function renderTrainingVitalsOverlay(windowDays, selDate, rangeDays, overlayMetr
   const lineColor = isRhr ? "#f97316" : "#22c55e";
   const dots = vitals.map((v, i) => {
     if (v === null) return "";
-    if (n >= 60 && windowDays[i].date !== selDate && i % 3 !== 0) return "";
-    const isSel = windowDays[i].date === selDate;
-    return `<circle class="clickable" data-jump-date="${windowDays[i].date}" cx="${xOf(i).toFixed(1)}" cy="${yV(v).toFixed(1)}" r="${isSel ? 3.8 : 2.3}" fill="${lineColor}" ${isSel ? 'stroke="#fff" stroke-width="1.2"' : ""}><title>${windowDays[i].date}: ${v} ${unit}</title></circle>`;
+    if (n >= 60 && srcDays[i].date !== selDate && i % 3 !== 0) return "";
+    const isSel = srcDays[i].date === selDate;
+    return `<circle class="clickable" data-jump-date="${srcDays[i].date}" cx="${xOf(i).toFixed(1)}" cy="${yV(v).toFixed(1)}" r="${isSel ? 3.8 : 2.3}" fill="${lineColor}" ${isSel ? 'stroke="#fff" stroke-width="1.2"' : ""}><title>${srcDays[i].date}: ${v} ${unit}</title></circle>`;
   }).join("");
 
   const xTicks = [0, Math.floor((n - 1) / 2), n - 1].map((idx) => {
     const anchor = idx === 0 ? "start" : (idx === n - 1 ? "end" : "middle");
-    return `<text x="${xOf(idx).toFixed(1)}" y="${H - 4}" text-anchor="${anchor}" fill="#94a3b8" font-size="9">${formatShortDate(windowDays[idx].date)}</text>`;
+    return `<text x="${xOf(idx).toFixed(1)}" y="${H - 4}" text-anchor="${anchor}" fill="#94a3b8" font-size="9">${formatShortDate(srcDays[idx].date)}</text>`;
   }).join("");
 
   return `
@@ -651,12 +670,9 @@ function renderTrainingVitalsOverlay(windowDays, selDate, rangeDays, overlayMetr
       <div class="w2-head">
         <div>
           <div class="w2-title">📈 Training Load vs. ${isRhr ? "Resting HR" : "HRV"}</div>
-          <div class="w2-sub">Daily exertion bars behind overnight recovery</div>
+          <div class="w2-sub">${rangeDays === 1 ? "Last 7 days · " : ""}Daily exertion bars behind overnight recovery</div>
         </div>
-        <div class="range-toggle">
-          <button class="range-btn ${!isRhr ? "active" : ""}" data-overlay-metric="hrv">HRV</button>
-          <button class="range-btn ${isRhr ? "active" : ""}" data-overlay-metric="rhr">RHR</button>
-        </div>
+        ${toggleHtml}
       </div>
       <svg class="line-svg" viewBox="0 0 ${W} ${H}">
         <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="rgba(51,65,85,0.45)" stroke-width="0.8" />
@@ -1183,14 +1199,18 @@ function renderActivityPathOrPMC(selDate, rangeDays, loadMode = "auto") {
 
 function classifySport(act) {
   const txt = `${act.name || ""} ${act.type || ""}`.toLowerCase();
-  if (/ski|snow|board|tour/.test(txt)) return { label: "Ski", color: "#38bdf8" };
-  if (/climb|boulder/.test(txt)) return { label: "Climb", color: "#a855f7" };
-  if (/bike|bik|cycl|mtb/.test(txt)) return { label: "Bike", color: "#f97316" };
-  if (/run|jog|trail/.test(txt)) return { label: "Run", color: "#22c55e" };
-  if (/hike|walk|trek/.test(txt)) return { label: "Hike", color: "#14b8a6" };
-  if (/pickle|tennis|squash|racquet/.test(txt)) return { label: "Racket", color: "#facc15" };
-  if (/strength|weight|gym|core|stretch|yoga/.test(txt)) return { label: "Strength", color: "#f43f5e" };
-  return { label: "Other", color: "#818cf8" };
+  if (/snowboard/.test(txt)) return { label: "Snowboard", emoji: "🏂" };
+  if (/ski|snow|tour/.test(txt)) return { label: "Ski", emoji: "⛷️" };
+  if (/climb|boulder/.test(txt)) return { label: "Climb", emoji: "🧗" };
+  if (/bike|bik|cycl|mtb/.test(txt)) return { label: "Bike", emoji: "🚵" };
+  if (/run|jog|trail/.test(txt)) return { label: "Run", emoji: "🏃" };
+  if (/hike|walk|trek/.test(txt)) return { label: "Hike", emoji: "🥾" };
+  if (/pickle|tennis|squash|racquet|ping/.test(txt)) return { label: "Racket", emoji: "🏓" };
+  if (/kayak|paddle|canoe|row|sup/.test(txt)) return { label: "Paddle", emoji: "🛶" };
+  if (/swim/.test(txt)) return { label: "Swim", emoji: "🏊" };
+  if (/stretch|yoga|mobility|pilates/.test(txt)) return { label: "Mobility", emoji: "🧘" };
+  if (/strength|weight|gym|core|hiit|cardio/.test(txt)) return { label: "Strength", emoji: "🏋️" };
+  return { label: "Workout", emoji: "🏅" };
 }
 
 function renderBubbleTrainingLog(selDate, rangeDays) {
@@ -1215,7 +1235,7 @@ function renderBubbleTrainingLog(selDate, rangeDays) {
           return `
             <div class="workout-item">
               <div>
-                <div class="workout-name"><i class="legend-dot" style="background:${sp.color}"></i>${a.name}</div>
+                <div class="workout-name">${sp.emoji} ${a.name}</div>
                 <div class="workout-sub">${subBits.join(" · ")}</div>
               </div>
               <div class="workout-stats">${rightBits.join(" · ") || "Logged"}</div>
@@ -1243,21 +1263,21 @@ function renderBubbleTrainingLog(selDate, rangeDays) {
       const ds = shiftDate(wkMon, dayIdx);
       const day = getMergedDay(ds);
       const acts = day.activities || [];
-      const dayMins = acts.reduce((s, a) => s + Number(a.duration_min || 30), 0);
+      const dayMins = acts.reduce((acc, a) => acc + Number(a.duration_min || 30), 0);
       wkMins += dayMins;
       wkCount += acts.length;
 
       if (acts.length > 0) {
         const primary = [...acts].sort((a, b) => (b.duration_min || 0) - (a.duration_min || 0))[0];
         const sp = classifySport(primary);
-        usedSports.set(sp.label, sp.color);
-        const size = Math.max(14, Math.min(30, Math.round(10 + Math.sqrt(dayMins) * 2.1)));
+        usedSports.set(sp.label, sp.emoji);
+        const fontPx = Math.max(15, Math.min(22, Math.round(13 + Math.sqrt(dayMins) * 0.9)));
         const tip = `${ds}: ${acts.map((a) => `${a.name}${a.duration_min ? ` (${Math.round(a.duration_min)}m)` : ""}`).join(", ")}`;
+        const multiHtml = acts.length > 1 ? `<span class="activity-multi-badge">+${acts.length - 1}</span>` : "";
         cells.push(`
           <div class="bubble-cell clickable ${ds === selDate ? "is-sel" : ""}" data-jump-date="${ds}" title="${tip}">
-            <span class="bubble-dot" style="width:${size}px;height:${size}px;background:${sp.color};">
-              ${acts.length > 1 ? acts.length : ""}
-            </span>
+            <span class="activity-emoji" style="font-size:${fontPx}px;">${sp.emoji}</span>
+            ${multiHtml}
           </div>
         `);
       } else {
@@ -1278,15 +1298,15 @@ function renderBubbleTrainingLog(selDate, rangeDays) {
   }
 
   const legend = Array.from(usedSports.entries())
-    .map(([lbl, col]) => `<span><i class="legend-dot" style="background:${col}"></i>${lbl}</span>`)
+    .map(([lbl, emo]) => `<span>${emo} ${lbl}</span>`)
     .join("");
 
   return `
     <div class="w2-card">
       <div class="w2-head">
         <div>
-          <div class="w2-title">🫧 Weekly Training Log</div>
-          <div class="w2-sub">Bubble size = duration · Tap any day to jump</div>
+          <div class="w2-title">🗓️ Weekly Training Log</div>
+          <div class="w2-sub">Icon size = duration · Tap any day to jump</div>
         </div>
         <span class="source-sub">${numWeeks}w</span>
       </div>
