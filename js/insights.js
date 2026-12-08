@@ -1,3 +1,4 @@
+import { renderChartLabCard, bindChartLabHandlers, openInChartLab } from "./chart_lab.js";
 import {
   state, appView, localDateStr, formatShortDate, formatRelativeTime,
   getCatalog, getCatalogMap, getMergedDay, setCurrentDate,
@@ -644,8 +645,9 @@ export function renderInsightsTab() {
   const subNav = `
     <div class="ins-subnav">
       <button class="ins-sub-btn ${activeSubTab === "overview" ? "active" : ""}" data-ins-tab="overview">Brief</button>
-      <button class="ins-sub-btn ${activeSubTab === "deep" ? "active" : ""}" data-ins-tab="deep">Deep Stats</button>
-      <button class="ins-sub-btn ${activeSubTab === "ml" ? "active" : ""}" data-ins-tab="ml">ML & Sandbox</button>
+      <button class="ins-sub-btn ${activeSubTab === "deep" ? "active" : ""}" data-ins-tab="deep">Deep</button>
+      <button class="ins-sub-btn ${activeSubTab === "charts" ? "active" : ""}" data-ins-tab="charts">Chart Lab</button>
+      <button class="ins-sub-btn ${activeSubTab === "ml" ? "active" : ""}" data-ins-tab="ml">ML</button>
       <button class="ins-sub-btn ${activeSubTab === "experiments" ? "active" : ""}" data-ins-tab="experiments">Lab</button>
     </div>
   `;
@@ -683,16 +685,20 @@ export function renderInsightsTab() {
           renderRegimeShiftsCard(ins)
         ].filter(Boolean).join("")
       : (hasAny ? syncPrompt + renderCorrelationsSection(ins) : syncPrompt);
+  } else if (activeSubTab === "charts") {
+    const hasDash = state.dashboardData && state.dashboardData.days && state.dashboardData.days.length;
+    bodyHtml = hasDash ? renderChartLabCard() : syncPrompt;
   } else if (activeSubTab === "ml") {
     const hasDash = state.dashboardData && state.dashboardData.days && state.dashboardData.days.length;
     bodyHtml = [
       hasV2 ? renderForecasterCard(ins, fcSliders) : syncPrompt,
       hasV2 ? renderDayAnatomyCard(ins, anatOutcome) : "",
       hasV2 ? renderArchetypesCard(ins) : "",
-      hasDash ? renderSandboxCard() : "",
+      
       hasDash ? renderPixelGridCard() : ""
     ].filter(Boolean).join("");
-  } else if (activeSubTab === "experiments") {
+  } else if (activeSubTab === "charts") { bindChartLabHandlers(container, renderInsightsTab); }
+  if (activeSubTab === "experiments") {
     bodyHtml = renderExperimentsTab(ins, showNewExpForm);
   }
 
@@ -741,11 +747,12 @@ export function renderInsightsTab() {
   });
   container.querySelectorAll("[data-plot-a]").forEach((b) => {
     b.onclick = () => {
-      sbKeyA = b.dataset.plotA; sbKeyB = b.dataset.plotB; sbTransform = b.dataset.plotTf || "lag_0"; sbRange = 90;
-      activeSubTab = "ml";
+      openInChartLab(b.dataset.plotA, b.dataset.plotB, b.dataset.plotTf || "lag_0");
+      activeSubTab = "charts";
       renderInsightsTab();
-      const sb = document.getElementById("sandboxCard");
-      if (sb) sb.scrollIntoView({ behavior: "smooth" });
+      window.scrollTo(0, 0);
+    };
+  });
     };
   });
 

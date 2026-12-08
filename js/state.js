@@ -92,6 +92,7 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   protectedDates: [],
   dismissedInsights: [],
   personalGoals: [],
+  chartPresets: [],
   experiments: [],
   metricsByDate: {},
   tagsByDate: {},
@@ -185,6 +186,7 @@ export function normalizeConfig() {
   if (!Array.isArray(state.protectedDates)) state.protectedDates = [];
   if (!Array.isArray(state.dismissedInsights)) state.dismissedInsights = [];
   state.personalGoals = Array.isArray(state.personalGoals) ? state.personalGoals.map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4) : [];
+  if (!Array.isArray(state.chartPresets)) state.chartPresets = [];
   if (!Array.isArray(state.experiments)) state.experiments = [];
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
@@ -725,7 +727,8 @@ export async function syncWithGitHub(onNeedSettings) {
         categoryOrder: state.categoryOrder,
         protectedDates: state.protectedDates,
         dismissedInsights: state.dismissedInsights,
-    personalGoals: (state.personalGoals || []).map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4),
+        personalGoals: (state.personalGoals || []).map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4),
+        chartPresets: Array.isArray(state.chartPresets) ? state.chartPresets.slice(0, 12) : [],
         experiments: state.experiments
       }, null, 2) + "\n";
       await ghPut(config, "ui_config.json", payload, remoteUi.sha, "Update ui_config.json from tracker UI");
@@ -749,6 +752,8 @@ export async function syncWithGitHub(onNeedSettings) {
         if (Array.isArray(parsed.protectedDates)) state.protectedDates = parsed.protectedDates;
         if (Array.isArray(parsed.experiments)) state.experiments = parsed.experiments;
         if (Array.isArray(parsed.dismissedInsights)) state.dismissedInsights = parsed.dismissedInsights;
+        if (Array.isArray(parsed.personalGoals)) state.personalGoals = parsed.personalGoals;
+        if (Array.isArray(parsed.chartPresets)) state.chartPresets = parsed.chartPresets;
       } catch (_) {}
     }
 
