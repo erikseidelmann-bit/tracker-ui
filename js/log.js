@@ -2,7 +2,8 @@ import {
   state, appView, OVERVIEW_CATEGORIES, localDateStr, formatDisplayDate,
   formatRelativeTime, formatShortDate, maxAllowedDateStr, cleanFloat,
   getMetricConfig, normalizeConfig, markPending, markConfigPending,
-  shiftCurrentDate, setCurrentDate, forceSyncAllSources
+  shiftCurrentDate, setCurrentDate, forceSyncAllSources,
+  archiveTag, unarchiveTag, renameTag, archiveMetric, unarchiveMetric, renameMetric
 } from "./state.js";
 
 let addingMetric = false;
@@ -162,8 +163,10 @@ export function renderLogTab() {
   const mList = document.getElementById("metricsList");
   mList.innerHTML = "";
   const isCore = (m) => ["mood", "energy_level", "water", "coffees", "alcoholic_drinks"].includes(m);
+  const archivedMetricSet = new Set(state.archivedMetrics || []);
+  const activeMetrics = state.knownMetrics.filter((m) => !archivedMetricSet.has(m));
 
-  state.knownMetrics.forEach((metric, idx) => {
+  activeMetrics.forEach((metric, aIdx) => {
     const mCfg = getMetricConfig(metric);
     const val = dayMetrics[metric] ?? "";
 
@@ -179,18 +182,50 @@ export function renderLogTab() {
       const orderCtrls = document.createElement("div");
       orderCtrls.className = "cat-controls";
       const up = document.createElement("button");
-      up.className = "mini-btn"; up.textContent = "↑"; up.disabled = idx <= 0;
+      up.className = "mini-btn"; up.textContent = "↑"; up.disabled = aIdx <= 0;
       up.onclick = () => {
-        [state.knownMetrics[idx - 1], state.knownMetrics[idx]] = [state.knownMetrics[idx], state.knownMetrics[idx - 1]];
-        markConfigPending();
+        const i1 = state.knownMetrics.indexOf(activeMetrics[aIdx - 1]);
+        const i2 = state.knownMetrics.indexOf(metric);
+        if (i1 >= 0 && i2 >= 0) {
+          [state.knownMetrics[i1], state.knownMetrics[i2]] = [state.knownMetrics[i2], state.knownMetrics[i1]];
+          markConfigPending();
+        }
       };
       const dn = document.createElement("button");
-      dn.className = "mini-btn"; dn.textContent = "↓"; dn.disabled = idx >= state.knownMetrics.length - 1;
+      dn.className = "mini-btn"; dn.textContent = "↓"; dn.disabled = aIdx >= activeMetrics.length - 1;
       dn.onclick = () => {
-        [state.knownMetrics[idx], state.knownMetrics[idx + 1]] = [state.knownMetrics[idx + 1], state.knownMetrics[idx]];
-        markConfigPending();
+        const i1 = state.knownMetrics.indexOf(metric);
+        const i2 = state.knownMetrics.indexOf(activeMetrics[aIdx + 1]);
+        if (i1 >= 0 && i2 >= 0) {
+          [state.knownMetrics[i1], state.knownMetrics[i2]] = [state.knownMetrics[i2], state.knownMetrics[i1]];
+          markConfigPending();
+        }
       };
       orderCtrls.append(up, dn);
+
+      if (!isCore(metric)) {
+        const renBtn = document.createElement("button");
+        renBtn.className = "mini-btn"; renBtn.textContent = "Rename";
+        renBtn.onclick = () => {
+          const raw = prompt(`Rename metric "${metric}" (preserves all history):`, metric);
+          if (!raw) return;
+          const clean = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+          if (!clean || clean === metric) return;
+          if (isCore(clean)) { alert(`"${clean}" is a reserved core metric name.`); return; }
+          if (state.knownMetrics.includes(clean)) {
+            if (!confirm(`Metric "${clean}" already exists. Merge all "${metric}" history into "${clean}"?`)) return;
+          }
+          renameMetric(metric, clean);
+        };
+        orderCtrls.appendChild(renBtn);
+      }
+
+      const archBtn = document.createElement("button");
+      archBtn.className = "mini-btn warn"; archBtn.textContent = "Archive";
+      archBtn.title = "Hide from daily Log tab (keeps all history)";
+      archBtn.onclick = () => archiveMetric(metric);
+      orderCtrls.appendChild(archBtn);
+
       top.append(nameEl, orderCtrls);
 
       const ctrls = document.createElement("div");
@@ -308,14 +343,49 @@ export function renderLogTab() {
     }
   });
 
+  if (editingMetrics && state.archivedMetrics.length > 0) {
+    const archSec = document.createElement("div");
+    archSec.className = "archived-box";
+    const hdr = document.createElement("div");
+    hdr.className = "archived-title";
+    hdr.textContent = `Archived Metrics (${state.archivedMetrics.length}) — history preserved`;
+    archSec.appendChild(hdr);
+    state.archivedMetrics.forEach((m) => {
+      const row = document.createElement("div");
+      row.className = "archived-row";
+      const lbl = document.createElement("span");
+      lbl.textContent = m.replace(/_/g, " ");
+      const restBtn = document.createElement("button");
+      restBtn.className = "mini-btn";
+      restBtn.textContent = "Restore";
+      restBtn.onclick = () => unarchiveMetric(m);
+      row.append(lbl, restBtn);
+      archSec.appendChild(row);
+    });
+    mList.appendChild(archSec);
+  }
+
   // Tags
   const dayTags = new Set(state.tagsByDate[curDate] || []);
+  const archivedTagSet = new Set(state.archivedTags || []);
+  const activeTags = state.knownTags.filter((t) => !archivedTagSet.has(t));
   const tContainer = document.getElementById("tagsContainer");
   tContainer.innerHTML = "";
   const customCats = state.categories.filter((c) => c !== "Uncategorized");
 
+  const promptRenameTag = (tag) => {
+    const raw = prompt(`Rename tag "${tag}" (preserves all history):`, tag);
+    if (!raw) return;
+    const clean = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!clean || clean === tag) return;
+    if (state.knownTags.includes(clean)) {
+      if (!confirm(`Tag "${clean}" already exists. Merge all "${tag}" history into "${clean}"?`)) return;
+    }
+    renameTag(tag, clean);
+  };
+
   state.categories.forEach((cat) => {
-    const catTags = state.knownTags.filter((t) => (state.tagCategories[t] || "Uncategorized") === cat).sort();
+    const catTags = activeTags.filter((t) => (state.tagCategories[t] || "Uncategorized") === cat).sort();
     if (!editingTags && !catTags.length) return;
 
     const sec = document.createElement("div");
@@ -390,7 +460,12 @@ export function renderLogTab() {
         const row = document.createElement("div");
         row.className = "tag-move-row";
         const nameEl = document.createElement("span");
+        nameEl.className = "tag-move-name";
         nameEl.textContent = tag.replace(/_/g, " ");
+
+        const ctrls = document.createElement("div");
+        ctrls.className = "tag-row-ctrls";
+
         const sel = document.createElement("select");
         state.categories.forEach((c) => {
           const opt = document.createElement("option");
@@ -398,7 +473,17 @@ export function renderLogTab() {
           sel.appendChild(opt);
         });
         sel.onchange = () => { state.tagCategories[tag] = sel.value; markConfigPending(); };
-        row.append(nameEl, sel);
+
+        const renBtn = document.createElement("button");
+        renBtn.className = "mini-btn"; renBtn.textContent = "✎"; renBtn.title = "Rename tag (preserves history)";
+        renBtn.onclick = () => promptRenameTag(tag);
+
+        const archBtn = document.createElement("button");
+        archBtn.className = "mini-btn warn"; archBtn.textContent = "Archive"; archBtn.title = "Hide from daily Log tab (keeps history)";
+        archBtn.onclick = () => archiveTag(tag);
+
+        ctrls.append(sel, renBtn, archBtn);
+        row.append(nameEl, ctrls);
         list.appendChild(row);
       });
       sec.appendChild(list);
@@ -406,6 +491,34 @@ export function renderLogTab() {
     tContainer.appendChild(sec);
   });
 
+  if (editingTags && state.archivedTags.length > 0) {
+    const archSec = document.createElement("div");
+    archSec.className = "archived-box";
+    const hdr = document.createElement("div");
+    hdr.className = "archived-title";
+    hdr.textContent = `Archived Tags (${state.archivedTags.length}) — history preserved`;
+    archSec.appendChild(hdr);
+    state.archivedTags.forEach((tag) => {
+      const row = document.createElement("div");
+      row.className = "archived-row";
+      const lbl = document.createElement("span");
+      lbl.textContent = tag.replace(/_/g, " ");
+      const ctrls = document.createElement("div");
+      ctrls.className = "cat-controls";
+      const renBtn = document.createElement("button");
+      renBtn.className = "mini-btn"; renBtn.textContent = "✎"; renBtn.title = "Rename & restore tag";
+      renBtn.onclick = () => promptRenameTag(tag);
+      const restBtn = document.createElement("button");
+      restBtn.className = "mini-btn"; restBtn.textContent = "Restore";
+      restBtn.onclick = () => unarchiveTag(tag);
+      ctrls.append(renBtn, restBtn);
+      row.append(lbl, ctrls);
+      archSec.appendChild(row);
+    });
+    tContainer.appendChild(archSec);
+  }
+
+  renderPersonalGoalsSection();
   renderSourcesPanel();
 }
 
@@ -454,6 +567,7 @@ export function initLogTab() {
     const chart = document.getElementById("newMetricChart").value || "auto";
 
     if (!state.knownMetrics.includes(name)) state.knownMetrics.push(name);
+    state.archivedMetrics = (state.archivedMetrics || []).filter((m) => m !== name);
     state.metricConfig[name] = typeSel.value === "scale"
       ? { type: "scale", min: 1, max: 10, unit, category, chart }
       : { type: "number", step: step > 0 ? cleanFloat(step) : 1, unit, category, chart };
@@ -480,6 +594,7 @@ export function initLogTab() {
     const cat = document.getElementById("newTagCategory").value || "Uncategorized";
     if (!name) return;
     if (!state.knownTags.includes(name)) { state.knownTags.push(name); state.knownTags.sort(); }
+    state.archivedTags = (state.archivedTags || []).filter((t) => t !== name);
     state.tagCategories[name] = cat;
     document.getElementById("newTagInput").value = "";
     markConfigPending();
