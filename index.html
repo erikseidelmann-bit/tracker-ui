@@ -117,6 +117,21 @@
 
     <div id="tagsContainer"></div>
 
+    <div class="section-header" id="personalGoalsSection">
+      <h2>Goals <span class="source-sub" style="font-weight:500;">(AI Context)</span></h2>
+      <button class="organize-btn" id="togglePersonalGoalsBtn">▾ Edit</button>
+    </div>
+
+    <div class="drawer-box hidden" id="personalGoalsCard">
+      <div class="source-sub" style="margin-bottom:8px;">Persistent goals shared with your AI Coach, Insights reports, and 7-Day Planner until you change them.</div>
+      <div id="personalGoalsInputs" class="pgoals-inputs"></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; gap:8px;">
+        <span class="source-sub" id="personalGoalsSavedMsg"></span>
+        <button class="organize-btn active" id="savePersonalGoalsBtn">Save Goals</button>
+      </div>
+    </div>
+    <div id="personalGoalsPreview" class="pgoals-preview"></div>
+
     <div class="section-header" id="sourcesSection">
       <h2>Data Sources</h2>
       <button class="organize-btn" id="toggleSourcesBtn">▾ Show</button>

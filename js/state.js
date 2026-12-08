@@ -91,6 +91,7 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   categoryOrder: OVERVIEW_CATEGORIES.map((c) => c.key),
   protectedDates: [],
   dismissedInsights: [],
+  personalGoals: [],
   experiments: [],
   metricsByDate: {},
   tagsByDate: {},
@@ -183,6 +184,7 @@ export function normalizeConfig() {
 
   if (!Array.isArray(state.protectedDates)) state.protectedDates = [];
   if (!Array.isArray(state.dismissedInsights)) state.dismissedInsights = [];
+  state.personalGoals = Array.isArray(cfg.personalGoals) ? cfg.personalGoals.map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4) : [];
   if (!Array.isArray(state.experiments)) state.experiments = [];
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
@@ -723,6 +725,7 @@ export async function syncWithGitHub(onNeedSettings) {
         categoryOrder: state.categoryOrder,
         protectedDates: state.protectedDates,
         dismissedInsights: state.dismissedInsights,
+    personalGoals: (state.personalGoals || []).map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4),
         experiments: state.experiments
       }, null, 2) + "\n";
       await ghPut(config, "ui_config.json", payload, remoteUi.sha, "Update ui_config.json from tracker UI");

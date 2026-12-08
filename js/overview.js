@@ -143,8 +143,11 @@ function bindDateHeader() {
   if (today) today.onclick = () => setCurrentDate(localDateStr(0));
 }
 
+let goalBreakdownExpanded = false;
+
 function computeDailyGoalScore(catalog, day) {
   let hit = 0, total = 0;
+  const items = [];
   catalog.forEach((item) => {
     const gObj = getEffectiveGoalObj(item, day);
     if (gObj.value === null) return;
@@ -153,9 +156,49 @@ function computeDailyGoalScore(catalog, day) {
     if (ev.hit !== null) {
       total++;
       if (ev.hit) hit++;
+      items.push({
+        key: item.key,
+        label: item.label,
+        unit: item.unit || "",
+        is_binary: Boolean(item.is_binary),
+        val: day.v[item.key],
+        target: ev.target,
+        dir: ev.dir,
+        hit: Boolean(ev.hit),
+        tier: ev.tier || (ev.hit ? "green" : "red"),
+        category: item.category,
+      });
     }
   });
-  return { hit, total };
+  items.sort((a, b) => Number(a.hit) - Number(b.hit));
+  return { hit, total, items };
+}
+
+function renderGoalBreakdownDrawer(dailyScore) {
+  if (!goalBreakdownExpanded || !dailyScore.items || !dailyScore.items.length) return "";
+  const rows = dailyScore.items.map((it) => {
+    const valTxt = it.is_binary
+      ? (Number(it.val) >= 1 ? "Done" : "Not done")
+      : `${fmtCompact(it.val, it.unit)} ${it.dir === "lte" ? "≤" : "/"} ${fmtCompact(it.target, it.unit)}`;
+    return `
+      <div class="goal-bk-row" data-drill="${it.category}">
+        <span class="goal-bk-left">
+          <span class="health-dot tier-${it.tier}"></span>
+          <span class="goal-bk-name">${it.label}</span>
+        </span>
+        <span class="goal-bk-val ${it.hit ? "hit" : "miss"}">${valTxt}</span>
+      </div>
+    `;
+  }).join("");
+  return `
+    <div class="goal-bk-card">
+      <div class="goal-bk-head">
+        <span>Daily Goals Breakdown (${dailyScore.hit}/${dailyScore.total})</span>
+        <button class="mini-btn" id="closeGoalBreakdownBtn">✕</button>
+      </div>
+      <div class="goal-bk-list">${rows}</div>
+    </div>
+  `;
 }
 
 function renderEnergyAndMacrosCompact(day) {
@@ -380,7 +423,7 @@ function renderSummaryView(container, day, selDate) {
   }).join("");
 
   const scorePillHtml = dailyScore.total > 0
-    ? `<span class="ov-score-pill" title="Active goals hit on this day"><span class="health-dot ${scoreCls}"></span>${dailyScore.hit}/${dailyScore.total} goals</span>`
+    ? `<button class="ov-score-pill ov-score-btn ${goalBreakdownExpanded ? "active" : ""}" id="toggleGoalBreakdownBtn" title="Tap to view goal status"><span class="health-dot ${scoreCls}"></span>${dailyScore.hit}/${dailyScore.total} goals <span class="ov-pill-caret">${goalBreakdownExpanded ? "▴" : "▾"}</span></button>`
     : "";
 
   const protBtnLabel = protInfo.protected
@@ -399,6 +442,7 @@ function renderSummaryView(container, day, selDate) {
       </div>
       <button class="organize-btn" id="openGoalsBtn">🎯 Goals & Layout</button>
     </div>
+    ${renderGoalBreakdownDrawer(dailyScore)}
     ${renderDailyNudgeCard(selDate)}
     ${renderReadinessCard(day, selDate, protInfo, briefExpanded)}
     <div class="hero-rings">${heroHtml}</div>
@@ -413,6 +457,10 @@ function renderSummaryView(container, day, selDate) {
 
   bindDateHeader();
   document.getElementById("openGoalsBtn").onclick = () => openGoalsModal("all", "");
+  const goalBtn = document.getElementById("toggleGoalBreakdownBtn");
+  if (goalBtn) goalBtn.onclick = () => { goalBreakdownExpanded = !goalBreakdownExpanded; renderOverviewTab(); };
+  const closeGoalBtn = document.getElementById("closeGoalBreakdownBtn");
+  if (closeGoalBtn) closeGoalBtn.onclick = () => { goalBreakdownExpanded = false; renderOverviewTab(); };
   document.getElementById("toggleProtectBtn").onclick = () => toggleProtectedDate(selDate);
   const briefEl = document.getElementById("readinessBriefCard");
   if (briefEl) briefEl.onclick = () => { briefExpanded = !briefExpanded; renderOverviewTab(); };

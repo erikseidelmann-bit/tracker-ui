@@ -36,6 +36,55 @@ function renderCategorySelect() {
   sel.value = prev && state.categories.includes(prev) ? prev : "Uncategorized";
 }
 
+
+let editingPersonalGoals = false;
+
+function renderPersonalGoalsSection() {
+  const toggleBtn = document.getElementById("togglePersonalGoalsBtn");
+  const card = document.getElementById("personalGoalsCard");
+  const inputsEl = document.getElementById("personalGoalsInputs");
+  const previewEl = document.getElementById("personalGoalsPreview");
+  if (!toggleBtn || !card || !inputsEl || !previewEl) return;
+
+  const goals = Array.isArray(state.personalGoals) ? state.personalGoals : [];
+  toggleBtn.textContent = editingPersonalGoals ? "▴ Done" : (goals.length ? "✎ Edit" : "+ Add Goals");
+  toggleBtn.classList.toggle("active", editingPersonalGoals);
+  card.classList.toggle("hidden", !editingPersonalGoals);
+  previewEl.classList.toggle("hidden", editingPersonalGoals);
+
+  if (editingPersonalGoals) {
+    inputsEl.innerHTML = [0, 1, 2, 3].map((i) => `
+      <input type="text" class="pgoal-input" data-goal-idx="${i}" maxlength="120"
+        placeholder="Goal ${i + 1} (e.g. Build aerobic base for summer alpine trips)"
+        value="${(goals[i] || "").replace(/"/g, "&quot;")}" />
+    `).join("");
+  } else {
+    previewEl.innerHTML = goals.length
+      ? goals.map((g, i) => `<div class="pgoal-pill"><span class="pgoal-num">${i + 1}</span><span>${g}</span></div>`).join("")
+      : `<div class="empty-hint" style="margin-bottom:10px;">No persistent AI goals set yet — tap <b>+ Add Goals</b> to guide your AI Coach & reports.</div>`;
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const tBtn = e.target && e.target.closest ? e.target.closest("#togglePersonalGoalsBtn") : null;
+  if (tBtn) {
+    editingPersonalGoals = !editingPersonalGoals;
+    renderPersonalGoalsSection();
+    return;
+  }
+  const sBtn = e.target && e.target.closest ? e.target.closest("#savePersonalGoalsBtn") : null;
+  if (sBtn) {
+    const vals = Array.from(document.querySelectorAll(".pgoal-input"))
+      .map((el) => el.value.trim())
+      .filter(Boolean)
+      .slice(0, 4);
+    state.personalGoals = vals;
+    markConfigPending();
+    editingPersonalGoals = false;
+    renderPersonalGoalsSection();
+  }
+});
+
 function renderSourcesPanel() {
   const toggleBtn = document.getElementById("toggleSourcesBtn");
   const card = document.getElementById("sourcesCard");
@@ -73,6 +122,7 @@ function renderSourcesPanel() {
 
 export function openSourcesDrawer() {
   showingSources = true;
+  renderPersonalGoalsSection();
   renderSourcesPanel();
   document.getElementById("sourcesSection").scrollIntoView({ behavior: "smooth" });
 }

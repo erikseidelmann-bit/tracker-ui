@@ -236,12 +236,15 @@ function renderExercisePlannerCard(ins) {
         <div class="wx-plan-top">
           <div class="wx-plan-day">
             <span class="wx-plan-emo">${d.icon}</span>
-            <div>
+            <div style="min-width:0;">
               <div class="source-name">${d.day_label} <span class="source-sub" style="font-weight:500;">${formatShortDate(d.date)}</span></div>
-              <div class="source-sub">${Math.round(d.temp_min_c)}–${Math.round(d.temp_max_c)}°C · ${d.condition} · ${rainTxt}</div>
+              <div class="source-sub wx-cond-line">
+                <span>${Math.round(d.temp_min_c)}–${Math.round(d.temp_max_c)}°C · ${d.condition}</span>
+                <span class="wx-plan-tag tier-${d.tier} wx-inline-tag">${d.tag}</span>
+                <span>· ${rainTxt}</span>
+              </div>
             </div>
           </div>
-          <span class="wx-plan-tag tier-${d.tier}">${d.tag}</span>
         </div>
         <div class="wx-plan-rec">${d.recommendation}</div>
       </div>
