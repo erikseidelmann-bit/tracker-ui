@@ -1222,3 +1222,13 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .archived-title { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
 .archived-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; color: var(--muted); border-top: 1px solid rgba(51,65,85,0.4); }
 .archived-row:first-of-type { border-top: none; }
+
+#helpBtn { font-weight: 700; font-size: 15px; }
+.help-modal-card { max-width: 560px; max-height: 86vh; display: flex; flex-direction: column; }
+.help-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.help-scroll { flex: 1; overflow-y: auto; padding-right: 2px; margin-top: 6px; }
+.help-sec { margin-bottom: 14px; }
+.help-sec-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); border-bottom: 1px solid rgba(56,189,248,0.22); padding-bottom: 4px; margin-bottom: 8px; }
+.help-item { background: rgba(15,23,42,0.55); border: 1px solid rgba(51,65,85,0.65); border-radius: 10px; padding: 8px 10px; margin-bottom: 7px; }
+.help-term { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 3px; }
+.help-def { font-size: 12px; color: var(--muted); line-height: 1.45; }

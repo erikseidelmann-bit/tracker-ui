@@ -36,6 +36,7 @@
         <span class="city-label hidden" id="cityLabel"></span>
         <button class="icon-btn" id="gpsBtn" title="Update today's GPS location for weather">📍</button>
       </div>
+      <button class="icon-btn" id="helpBtn" title="Help & Glossary">?</button>
       <button class="icon-btn" id="settingsBtn" title="GitHub sync settings">⚙</button>
     </div>
   </header>
@@ -221,6 +222,19 @@
     </div>
   </div>
 
+    <!-- Help & Glossary Modal -->
+  <div class="modal" id="helpModal">
+    <div class="modal-card help-modal-card">
+      <div class="help-modal-head">
+        <h3 style="margin:0;">📖 Help & Glossary</h3>
+        <button class="mini-btn" id="closeHelp">✕ Close</button>
+      </div>
+      <input type="text" id="helpSearch" placeholder="Search terms (e.g. Rest Mode, r=, sleep debt, TDEE, CTL)..." style="margin:8px 0;" />
+      <div class="pill-tabs" id="helpCatTabs"></div>
+      <div class="modal-scroll help-scroll" id="helpBodyList"></div>
+    </div>
+  </div>
+
   <script type="module">
     import { uploadCronometerCSV, exportMasterCSV, exportFullBackupZip, formatRelativeTime } from "./js/state.js";
     import {
@@ -230,6 +244,7 @@
     import { initLogTab, renderLogTab, openSourcesDrawer } from "./js/log.js";
     import { initOverviewTab, renderOverviewTab } from "./js/overview.js";
     import { renderInsightsTab } from "./js/insights.js";
+    import { initHelpModal } from "./js/help.js";
 
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
 
@@ -442,6 +457,7 @@
     onChange(renderAll);
     initLogTab();
     initOverviewTab();
+    initHelpModal();
     renderAll();
     captureTodayLocation(false);
     if (config.token && navigator.onLine) syncWithGitHub(openSettings);
