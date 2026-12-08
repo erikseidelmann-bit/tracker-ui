@@ -158,7 +158,7 @@ function computeDailyGoalScore(catalog, day) {
   const items = [];
   catalog.forEach((item) => {
     const gObj = getEffectiveGoalObj(item, day);
-    if (gObj.value === null) return;
+    if (gObj.value === null || gObj.inPill === false) return;
     if (day.v[item.key] === undefined || day.v[item.key] === null) return;
     const ev = evaluateItemForDay(item, day, null);
     if (ev.hit !== null) {
@@ -171,6 +171,7 @@ function computeDailyGoalScore(catalog, day) {
         is_binary: Boolean(item.is_binary),
         val: day.v[item.key],
         target: ev.target,
+        labelRange: ev.labelRange || "",
         dir: ev.dir,
         hit: Boolean(ev.hit),
         tier: ev.tier || (ev.hit ? "green" : "red"),
@@ -187,7 +188,9 @@ function renderGoalBreakdownDrawer(dailyScore) {
   const rows = dailyScore.items.map((it) => {
     const valTxt = it.is_binary
       ? (Number(it.val) >= 1 ? "Done" : "Not done")
-      : `${fmtCompact(it.val, it.unit)} ${it.dir === "lte" ? "≤" : "/"} ${fmtCompact(it.target, it.unit)}`;
+      : (it.labelRange
+          ? `${fmtCompact(it.val, it.unit)} / ${it.labelRange}${it.unit === "kcal" ? " kcal" : (it.unit ? " " + it.unit : "")}`
+          : `${fmtCompact(it.val, it.unit)} ${it.dir === "lte" ? "≤" : "/"} ${fmtCompact(it.target, it.unit)}`);
     return `
       <div class="goal-bk-row" data-drill="${it.category}">
         <span class="goal-bk-left">
@@ -453,7 +456,7 @@ function renderSummaryView(container, day, selDate) {
     ${renderGoalBreakdownDrawer(dailyScore)}
     ${renderDailyNudgeCard(selDate)}
     ${renderReadinessCard(day, selDate, protInfo, briefExpanded)}
-    <div class="hero-rings">${heroHtml}</div>
+    ${heroHtml ? `<div class="hero-rings hero-cnt-${getHeroMetrics().length}">${heroHtml}</div>` : ""}
     <div class="tier-legend">
       <span><i class="tier-swatch swatch-red"></i>Short</span>
       <span><i class="tier-swatch swatch-yellow"></i>Close</span>
@@ -1167,17 +1170,55 @@ function renderGoalsModalList() {
   if (modalCat === "layout") {
     const catalog = getCatalog();
     const heroSec = document.createElement("div");
-    heroSec.innerHTML = `<div class="cat-title" style="margin:4px 0 8px;">Top 4 Hero Rings</div>`;
-    for (let slot = 0; slot < 4; slot++) {
-      const row = document.createElement("div");
-      row.className = "goal-row";
-      const opts = catalog.map((c) => `<option value="${c.key}" ${draftHero[slot] === c.key ? "selected" : ""}>${c.label}</option>`).join("");
-      row.innerHTML = `
-        <div class="source-name">Ring ${slot + 1}</div>
-        <select class="layout-select" data-hero-slot="${slot}">${opts}</select>
-      `;
-      row.querySelector("select").onchange = (e) => { draftHero[slot] = e.target.value; };
-      heroSec.appendChild(row);
+    heroSec.innerHTML = `
+      <div class="cat-header" style="margin:4px 0 8px;">
+        <div class="cat-title">Top Rings (Under Readiness & Vitals · ${draftHero.length}/6)</div>
+        ${draftHero.length < 6 ? `<button class="mini-btn" id="addHeroSlotBtn">+ Add Ring</button>` : ""}
+      </div>
+    `;
+
+    if (!draftHero.length) {
+      heroSec.innerHTML += `<div class="empty-hint" style="margin-bottom:8px;">No Top Rings pinned — tap <b>+ Add Ring</b> or toggle <b>Top</b> on any metric.</div>`;
+    } else {
+      draftHero.forEach((heroKey, slot) => {
+        const row = document.createElement("div");
+        row.className = "goal-row";
+        const opts = catalog.map((c) => `<option value="${c.key}" ${heroKey === c.key ? "selected" : ""}>${c.label}</option>`).join("");
+        row.innerHTML = `
+          <div class="source-name" style="min-width:52px;">Ring ${slot + 1}</div>
+          <div class="cat-controls" style="flex:1; justify-content:flex-end;">
+            <select class="layout-select" data-hero-slot="${slot}" style="max-width:165px;">${opts}</select>
+            <button class="mini-btn" data-hup="${slot}" ${slot === 0 ? "disabled" : ""}>↑</button>
+            <button class="mini-btn" data-hdn="${slot}" ${slot === draftHero.length - 1 ? "disabled" : ""}>↓</button>
+            <button class="mini-btn danger" data-hdel="${slot}" title="Remove ring">✕</button>
+          </div>
+        `;
+        row.querySelector("select").onchange = (e) => { draftHero[slot] = e.target.value; };
+        row.querySelector("[data-hup]").onclick = () => {
+          [draftHero[slot - 1], draftHero[slot]] = [draftHero[slot], draftHero[slot - 1]];
+          renderGoalsModalList();
+        };
+        row.querySelector("[data-hdn]").onclick = () => {
+          [draftHero[slot], draftHero[slot + 1]] = [draftHero[slot + 1], draftHero[slot]];
+          renderGoalsModalList();
+        };
+        row.querySelector("[data-hdel]").onclick = () => {
+          draftHero.splice(slot, 1);
+          renderGoalsModalList();
+        };
+        heroSec.appendChild(row);
+      });
+    }
+
+    const addHeroBtn = heroSec.querySelector("#addHeroSlotBtn");
+    if (addHeroBtn) {
+      addHeroBtn.onclick = () => {
+        const nextItem = catalog.find((c) => !draftHero.includes(c.key)) || catalog[0];
+        if (nextItem && draftHero.length < 6) {
+          draftHero.push(nextItem.key);
+          renderGoalsModalList();
+        }
+      };
     }
     listEl.appendChild(heroSec);
 
@@ -1226,8 +1267,12 @@ function renderGoalsModalList() {
   items.forEach((item) => {
     const dynSpec = getDynamicGoalSpec(item);
     const builtin = getBuiltinTarget(item);
-    const g = draftGoals[item.key] || { mode: getDefaultGoalMode(item), value: "", dir: item.default_dir || (builtin ? builtin.dir : "gte"), offset: "-350" };
-    const pinned = Boolean(draftMain[item.key]);
+    const g = draftGoals[item.key] || { mode: getDefaultGoalMode(item), value: "", dir: item.default_dir || (builtin ? builtin.dir : "gte"), offset: "-350", inPill: true };
+    const pinnedMain = Boolean(draftMain[item.key]);
+    const heroIdx = draftHero.indexOf(item.key);
+    const pinnedTop = heroIdx >= 0;
+    const pillEnabled = g.mode !== "off";
+    const pinnedPill = pillEnabled && g.inPill !== false;
 
     let detailHtml = "";
     if (g.mode === "auto" && dynSpec) {
@@ -1236,7 +1281,7 @@ function renderGoalsModalList() {
           <div class="goal-auto-bar">
             <span>Auto: Burn</span>
             <input type="number" step="50" class="goal-offset-input" value="${g.offset}" title="Negative = weight-loss deficit, 0 = maintenance, positive = surplus" />
-            <span>kcal (e.g. -350 cut)</span>
+            <span>kcal</span>
           </div>
         `;
       } else {
@@ -1252,7 +1297,7 @@ function renderGoalsModalList() {
         </div>
       `;
     } else {
-      let offNote = item.is_binary ? "Neutral tag — logged without pass/fail grading" : "Off — excluded from Goals pill";
+      let offNote = item.is_binary ? "Neutral tag — logged without pass/fail grading" : "Off — no daily goal";
       if (builtin) offNote += ` · ${builtin.source} (${builtin.dir === "lte" ? "≤" : "≥"}${builtin.value}${item.unit}) in drill-down`;
       else if (getBiometricBandMode(item)) offNote += " · 30D Norm in drill-down";
       else if (item.is_scale) offNote += " · 1–10 scale colors";
@@ -1263,23 +1308,52 @@ function renderGoalsModalList() {
     row.className = "goal-row goal-row-v2";
     row.innerHTML = `
       <div class="goal-row-top">
-        <div class="source-name">${item.label}</div>
-        <div class="goal-top-ctrls">
-          <button class="pin-btn ${pinned ? "active" : ""}" title="Show on main Overview card">Main</button>
-          <div class="goal-mode-seg">
-            ${dynSpec ? `<button class="gm-btn ${g.mode === "auto" ? "active" : ""}" data-gm="auto">Auto</button>` : ""}
-            <button class="gm-btn ${g.mode === "manual" ? "active" : ""}" data-gm="manual">Manual</button>
-            <button class="gm-btn ${g.mode === "off" ? "active" : ""}" data-gm="off">Off</button>
-          </div>
+        <div class="source-name goal-metric-lbl" title="${item.label}">${item.label}</div>
+        <div class="goal-mode-seg">
+          ${dynSpec ? `<button class="gm-btn ${g.mode === "auto" ? "active" : ""}" data-gm="auto">Auto</button>` : `<span class="gm-spacer" aria-hidden="true"></span>`}
+          <button class="gm-btn ${g.mode === "manual" ? "active" : ""}" data-gm="manual">Manual</button>
+          <button class="gm-btn ${g.mode === "off" ? "active" : ""}" data-gm="off">Off</button>
         </div>
       </div>
-      <div class="goal-row-bot">${detailHtml}</div>
+      <div class="goal-row-bot">
+        <div class="goal-place-group">
+          <button class="place-btn main-t ${pinnedMain ? "active" : ""}" title="Show on its Overview category card">Main</button>
+          <button class="place-btn pill-t ${pinnedPill ? "active" : ""}" ${pillEnabled ? "" : "disabled"} title="${pillEnabled ? "Include in top X/Y goals pill" : "Set goal to Auto or Manual to include in Goals pill"}">Pill</button>
+          <button class="place-btn top-t ${pinnedTop ? "active" : ""}" title="Pin to Top Rings under Readiness & Vitals">${pinnedTop ? `Top #${heroIdx + 1}` : "Top"}</button>
+        </div>
+        <div class="goal-detail-slot">${detailHtml}</div>
+      </div>
     `;
 
-    const pinBtn = row.querySelector(".pin-btn");
-    pinBtn.onclick = () => {
+    const mainBtn = row.querySelector(".main-t");
+    mainBtn.onclick = () => {
       draftMain[item.key] = !draftMain[item.key];
-      pinBtn.classList.toggle("active", draftMain[item.key]);
+      mainBtn.classList.toggle("active", draftMain[item.key]);
+    };
+
+    const pillBtn = row.querySelector(".pill-t");
+    if (pillBtn && pillEnabled) {
+      pillBtn.onclick = () => {
+        const cur = draftGoals[item.key] || { ...g };
+        cur.inPill = cur.inPill === false ? true : false;
+        draftGoals[item.key] = cur;
+        pillBtn.classList.toggle("active", cur.inPill !== false);
+      };
+    }
+
+    const topBtn = row.querySelector(".top-t");
+    topBtn.onclick = () => {
+      const idx = draftHero.indexOf(item.key);
+      if (idx >= 0) {
+        draftHero.splice(idx, 1);
+      } else {
+        if (draftHero.length >= 6) {
+          alert("Maximum 6 Top Rings under Readiness & Vitals. Unpin an active Top ring first (or edit in ⚙ Layout).");
+          return;
+        }
+        draftHero.push(item.key);
+      }
+      renderGoalsModalList();
     };
 
     row.querySelectorAll("[data-gm]").forEach((btn) => {
@@ -1353,9 +1427,10 @@ function openGoalsModal(initialCat = "all", initialQuery = "") {
     const defDir = item.default_dir || (builtin ? builtin.dir : "gte");
     const defMode = getDefaultGoalMode(item);
     const defOffset = String(item.default_offset ?? dynSpec?.defaultOffset ?? -350);
+    const inPill = !(raw && typeof raw === "object" && raw.inPill === false);
 
     if (typeof raw === "number") {
-      draftGoals[item.key] = { mode: "manual", value: String(raw), dir: defDir, offset: defOffset };
+      draftGoals[item.key] = { mode: "manual", value: String(raw), dir: defDir, offset: defOffset, inPill: true };
     } else if (raw && typeof raw === "object") {
       const hasVal = raw.value !== null && raw.value !== undefined && raw.value !== "";
       const m = (raw.mode === "auto" || raw.mode === "manual" || raw.mode === "off")
@@ -1365,14 +1440,16 @@ function openGoalsModal(initialCat = "all", initialQuery = "") {
         mode: (m === "auto" && !dynSpec) ? (hasVal ? "manual" : "off") : m,
         value: hasVal ? String(raw.value) : (m === "manual" && item.default_goal != null ? String(item.default_goal) : ""),
         dir: raw.dir === "lte" || raw.dir === "gte" ? raw.dir : defDir,
-        offset: raw.offset !== undefined && raw.offset !== null ? String(raw.offset) : defOffset
+        offset: raw.offset !== undefined && raw.offset !== null ? String(raw.offset) : defOffset,
+        inPill
       };
     } else {
       draftGoals[item.key] = {
         mode: defMode,
         value: defMode === "manual" && item.default_goal != null ? String(item.default_goal) : "",
         dir: defDir,
-        offset: defOffset
+        offset: defOffset,
+        inPill: true
       };
     }
   });
@@ -1401,6 +1478,7 @@ export function initOverviewTab() {
       const defDir = item.default_dir || (builtin ? builtin.dir : "gte");
       const defMode = getDefaultGoalMode(item);
       const defOffset = item.default_offset ?? dynSpec?.defaultOffset ?? -350;
+      const excludePill = g && g.inPill === false;
 
       if (g) {
         if (g.mode === "off") {
@@ -1409,19 +1487,19 @@ export function initOverviewTab() {
           if (dynSpec.kind === "burn_offset") {
             const parsedOff = Number(g.offset);
             const cleanOff = isNaN(parsedOff) ? defOffset : Math.max(-1200, Math.min(1200, Math.round(parsedOff)));
-            if (defMode !== "auto" || cleanOff !== defOffset) {
-              nextGoals[item.key] = { mode: "auto", offset: cleanOff };
+            if (defMode !== "auto" || cleanOff !== defOffset || excludePill) {
+              nextGoals[item.key] = { mode: "auto", offset: cleanOff, ...(excludePill ? { inPill: false } : {}) };
             }
-          } else if (defMode !== "auto") {
-            nextGoals[item.key] = { mode: "auto" };
+          } else if (defMode !== "auto" || excludePill) {
+            nextGoals[item.key] = { mode: "auto", ...(excludePill ? { inPill: false } : {}) };
           }
         } else if (g.mode === "manual") {
           const trimmed = String(g.value).trim();
           const parsed = trimmed === "" ? null : Number(trimmed);
           if (parsed !== null && !isNaN(parsed) && parsed >= 0) {
             const isSameAsDefault = (defMode === "manual" && item.default_goal != null && Number(item.default_goal) === parsed && g.dir === defDir);
-            if (!isSameAsDefault) {
-              nextGoals[item.key] = { mode: "manual", value: parsed, dir: g.dir };
+            if (!isSameAsDefault || excludePill) {
+              nextGoals[item.key] = { mode: "manual", value: parsed, dir: g.dir, ...(excludePill ? { inPill: false } : {}) };
             }
           }
         }

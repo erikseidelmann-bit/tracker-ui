@@ -179,7 +179,7 @@ export function normalizeConfig() {
 
   if (!state.goals || typeof state.goals !== "object") state.goals = {};
   if (!state.mainMetrics || typeof state.mainMetrics !== "object") state.mainMetrics = {};
-  if (!Array.isArray(state.heroMetrics) || state.heroMetrics.length !== 4) {
+  if (!Array.isArray(state.heroMetrics)) {
     state.heroMetrics = [...DEFAULT_HERO_METRICS];
   }
   const allCatKeys = OVERVIEW_CATEGORIES.map((c) => c.key);
@@ -235,7 +235,7 @@ export function setCurrentDate(dateStr) {
 }
 
 export function getHeroMetrics() {
-  return Array.isArray(state.heroMetrics) && state.heroMetrics.length === 4
+  return Array.isArray(state.heroMetrics)
     ? state.heroMetrics
     : [...DEFAULT_HERO_METRICS];
 }
@@ -477,6 +477,7 @@ export function getEffectiveGoalObj(item, dayObj) {
   let customVal = null;
   let customDir = null;
   let customOffset = null;
+  const inPill = !(rawCustom && typeof rawCustom === "object" && rawCustom.inPill === false);
 
   if (typeof rawCustom === "number" && !isNaN(rawCustom)) {
     mode = "manual";
@@ -501,13 +502,13 @@ export function getEffectiveGoalObj(item, dayObj) {
   const dir = customDir || item.default_dir || "gte";
 
   if (mode === "off") {
-    return { value: null, dir, isCustom: rawCustom !== undefined, mode: "off", explicitOff: rawCustom !== undefined, source: "" };
+    return { value: null, dir, isCustom: rawCustom !== undefined, mode: "off", explicitOff: rawCustom !== undefined, inPill: false, source: "" };
   }
 
   if (mode === "manual") {
     const val = customVal !== null ? customVal : (item.default_goal !== undefined && item.default_goal !== null ? Number(item.default_goal) : null);
     if (val !== null && (dir === "lte" ? val >= 0 : val > 0)) {
-      return { value: val, dir, isCustom: customVal !== null, mode: "manual", source: "Goal" };
+      return { value: val, dir, isCustom: customVal !== null, mode: "manual", inPill, source: "Goal" };
     }
     return { value: null, dir, isCustom: false, mode: "off", source: "" };
   }
@@ -518,7 +519,7 @@ export function getEffectiveGoalObj(item, dayObj) {
     if (st && st.low > 0 && st.high > 0) {
       return {
         value: st.low, low: st.low, high: st.high, readinessMode: st.mode,
-        dir: "band", kind: "strain_band", mode: "auto", isCustom: false,
+        dir: "band", kind: "strain_band", mode: "auto", isCustom: false, inPill,
         source: "Readiness", labelRange: `${Math.round(st.low)}–${Math.round(st.high)}`
       };
     }
@@ -533,7 +534,7 @@ export function getEffectiveGoalObj(item, dayObj) {
       const src = offset < 0 ? `Deficit (${offset})` : (offset > 0 ? `Surplus (+${offset})` : "Maint.");
       return {
         value: target, target, offset, dir: "band", kind: "cal_deficit", mode: "auto",
-        isCustom: customOffset !== null, source: src, labelRange: `~${target.toLocaleString()}`
+        isCustom: customOffset !== null, inPill, source: src, labelRange: `~${target.toLocaleString()}`
       };
     }
     return { value: null, offset, dir: "lte", kind: "cal_deficit", mode: "auto", isCustom: customOffset !== null, source: "Deficit" };
@@ -541,9 +542,9 @@ export function getEffectiveGoalObj(item, dayObj) {
 
   if (dynSpec.kind === "garmin_dyn") {
     const dVal = dayObj && dayObj.meta && dayObj.meta[dynSpec.dynKey] > 0 ? Number(dayObj.meta[dynSpec.dynKey]) : null;
-    if (dVal !== null) return { value: dVal, dir, isCustom: false, mode: "auto", source: "Garmin" };
+    if (dVal !== null) return { value: dVal, dir, isCustom: false, mode: "auto", inPill, source: "Garmin" };
     if (dynSpec.fallback !== null && dynSpec.fallback !== undefined) {
-      return { value: Number(dynSpec.fallback), dir, isCustom: false, mode: "auto", source: "Goal" };
+      return { value: Number(dynSpec.fallback), dir, isCustom: false, mode: "auto", inPill, source: "Goal" };
     }
   }
   return { value: null, dir, isCustom: false, mode: "off", source: "" };
@@ -1026,7 +1027,7 @@ export async function syncWithGitHub(onNeedSettings) {
         }
         if (parsed.goals && typeof parsed.goals === "object") state.goals = parsed.goals;
         if (parsed.mainMetrics && typeof parsed.mainMetrics === "object") state.mainMetrics = parsed.mainMetrics;
-        if (Array.isArray(parsed.heroMetrics) && parsed.heroMetrics.length === 4) state.heroMetrics = parsed.heroMetrics;
+        if (Array.isArray(parsed.heroMetrics)) state.heroMetrics = parsed.heroMetrics.slice(0, 6);
         if (Array.isArray(parsed.categoryOrder) && parsed.categoryOrder.length) state.categoryOrder = parsed.categoryOrder;
         if (Array.isArray(parsed.protectedDates)) state.protectedDates = parsed.protectedDates;
         if (Array.isArray(parsed.experiments)) state.experiments = parsed.experiments;

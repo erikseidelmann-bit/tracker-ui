@@ -33,7 +33,7 @@ const HELP_SECTIONS = [
     items: [
       {
         term: "Daily Goals Pill & Auto / Manual / Off Modes",
-        body: "Tap the goals pill at the top of Overview to see every target counted today, or edit them in 🎯 Goals & Layout. Each metric can be set to Auto (dynamic: Active Burn follows Readiness Strain, Calories In follows Garmin Burn − 350 kcal deficit with editable offset, Steps & Sleep follow Garmin dynamic targets), Manual (fixed ≥ or ≤ target), or Off (excluded from the Goals pill while keeping drill-down 30D Norm/RDA grading)."
+        body: "Tap the goals pill at the top of Overview to see every target counted today. In 🎯 Goals & Layout, toggle Main (show on category card), Pill (count in top X/Y goals pill), and Top (pin to the Top Rings right under Readiness & Vitals) independently for any metric. Each metric can be set to Auto (dynamic: Active Burn follows Readiness Strain, Calories In follows Garmin Burn − 350 kcal deficit with editable offset, Steps & Sleep follow Garmin dynamic targets), Manual (fixed ≥ or ≤ target), or Off (excluded from the Goals pill while keeping drill-down 30D Norm/RDA grading)."
       },
       {
         term: "Rest Mode (🛡️ Protected)",
