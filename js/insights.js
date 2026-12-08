@@ -753,8 +753,6 @@ export function renderInsightsTab() {
       window.scrollTo(0, 0);
     };
   });
-    };
-  });
 
   const mvSel = document.getElementById("mvOutcomeSel");
   if (mvSel) mvSel.onchange = (e) => { mvOutcome = e.target.value; renderInsightsTab(); };

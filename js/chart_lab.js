@@ -3,87 +3,44 @@ import {
   getMergedDay, markConfigPending
 } from "./state.js";
 
-let clKeyA = "weight_trend";
-let clKeyB = "net_kcal";
-let clKeyC = "protein_g";
+let clKeyA = "hrv";
+let clKeyB = "sleep_hours";
+let clKeyC = "";
 let clTagKey = "";
 let clRange = 30;      // 14 | 30 | 90 | 0 (All)
 let clSmooth = "raw";  // "raw" | "avg_7" | "ema_14"
 let clLag = 0;         // -2..3 (days A leads B)
-let clPresetId = "starter_recomp";
-let clInitialized = false;
+let clPresetId = "";
+let clUserTouched = false;
 let clScrubIdx = null;
 let clLastRender = null;
 
-function pickAvailable(catMap, candidates, fallback = "") {
-  for (const k of candidates) {
-    if (k && catMap[k]) return k;
-  }
-  return fallback;
-}
-
-function getStarterPresets(catMap) {
-  return [
-    {
-      id: "starter_recomp",
-      name: "⚖️ Weight & Balance",
-      starter: true,
-      keyA: pickAvailable(catMap, ["weight_trend", "manual_weight", "weight", "calories_in"], ""),
-      keyB: pickAvailable(catMap, ["net_kcal", "calories_in", "total_kcal"], ""),
-      keyC: pickAvailable(catMap, ["protein_g", "steps"], ""),
-      tagKey: "",
-      smooth: "raw",
-      lag: 0,
-      range: 30,
-    },
-    {
-      id: "starter_energy",
-      name: "⚡ Energy Audit",
-      starter: true,
-      keyA: pickAvailable(catMap, ["energy", "mood", "body_battery_max"], ""),
-      keyB: pickAvailable(catMap, ["sleep_bank_7d", "sleep_hours", "sleep_score"], ""),
-      keyC: pickAvailable(catMap, ["net_kcal", "hrv", "stress_avg"], ""),
-      tagKey: "",
-      smooth: "avg_7",
-      lag: 0,
-      range: 30,
-    },
-    {
-      id: "starter_touring",
-      name: "⛷️ Touring Base",
-      starter: true,
-      keyA: pickAvailable(catMap, ["vert_gain_7d", "vert_gain_m", "intensity_mins"], ""),
-      keyB: pickAvailable(catMap, ["z2_aerobic_mins", "ctl_fitness", "active_kcal"], ""),
-      keyC: pickAvailable(catMap, ["hrv", "pmc_form", "rhr"], ""),
-      tagKey: "",
-      smooth: "avg_7",
-      lag: 0,
-      range: 90,
-    },
-  ].filter((p) => p.keyA);
+function getAiGoalPresets(catMap) {
+  const raw = state.insightsData && state.insightsData.goal_chart_presets && Array.isArray(state.insightsData.goal_chart_presets.presets)
+    ? state.insightsData.goal_chart_presets.presets
+    : [];
+  return raw
+    .filter((p) => p && p.keyA && catMap[p.keyA])
+    .map((p, idx) => ({
+      id: p.id || `ai_goal_${idx + 1}`,
+      name: p.name || `Goal ${idx + 1}`,
+      goal: p.goal || "",
+      reason: p.reason || "",
+      aiGoal: true,
+      keyA: p.keyA,
+      keyB: p.keyB && catMap[p.keyB] ? p.keyB : "",
+      keyC: p.keyC && catMap[p.keyC] ? p.keyC : "",
+      tagKey: p.tagKey && catMap[p.tagKey] ? p.tagKey : "",
+      smooth: ["raw", "avg_7", "ema_14"].includes(p.smooth) ? p.smooth : "raw",
+      lag: Number.isFinite(Number(p.lag)) ? Math.max(-2, Math.min(3, Number(p.lag))) : 0,
+      range: [14, 30, 90, 0].includes(Number(p.range)) ? Number(p.range) : 30,
+    }));
 }
 
 function getAllPresets(catMap) {
+  const aiPresets = getAiGoalPresets(catMap);
   const custom = Array.isArray(state.chartPresets) ? state.chartPresets : [];
-  return [...getStarterPresets(catMap), ...custom];
-}
-
-function ensureInit(catalog, catMap) {
-  if (!clInitialized && catalog.length) {
-    clInitialized = true;
-    const starters = getStarterPresets(catMap);
-    if (starters.length) {
-      applyPresetObj(starters[0], catMap);
-    } else {
-      clKeyA = catalog[0].key;
-      clKeyB = (catalog[1] || catalog[0]).key;
-      clKeyC = "";
-    }
-  }
-  if (catalog.length && !catMap[clKeyA]) clKeyA = catalog[0].key;
-  if (clKeyB && !catMap[clKeyB]) clKeyB = "";
-  if (clKeyC && !catMap[clKeyC]) clKeyC = "";
-  if (clTagKey && !catMap[clTagKey]) clTagKey = "";
+  return [...aiPresets, ...custom];
 }
 
 function applyPresetObj(p, catMap) {
@@ -99,9 +56,22 @@ function applyPresetObj(p, catMap) {
   clScrubIdx = null;
 }
 
+function ensureInit(catalog, catMap) {
+  const allPresets = getAllPresets(catMap);
+  if (!clUserTouched && allPresets.length && !allPresets.some((p) => p.id === clPresetId)) {
+    applyPresetObj(allPresets[0], catMap);
+  }
+  if (catalog.length && !catMap[clKeyA]) {
+    clKeyA = (catMap.hrv && "hrv") || catalog[0].key;
+  }
+  if (clKeyB && !catMap[clKeyB]) clKeyB = "";
+  if (clKeyC && !catMap[clKeyC]) clKeyC = "";
+  if (clTagKey && !catMap[clTagKey]) clTagKey = "";
+}
+
 export function openInChartLab(keyA, keyB, transform = "lag_0") {
   const catMap = getCatalogMap();
-  clInitialized = true;
+  clUserTouched = true;
   clPresetId = "";
   if (keyA && catMap[keyA]) clKeyA = keyA;
   clKeyB = keyB && catMap[keyB] ? keyB : "";
@@ -155,7 +125,6 @@ function smoothSeries(raw, mode) {
       return vals.length >= 2 ? vals.reduce((a, b) => a + b, 0) / vals.length : raw[i];
     });
   }
-  // 14D gap-resilient EMA
   const out = [];
   let ema = null, lastIdx = -999;
   for (let i = 0; i < raw.length; i++) {
@@ -398,12 +367,19 @@ export function renderChartLabCard() {
   }
 
   const presets = getAllPresets(catMap);
+  const activePreset = presets.find((p) => p.id === clPresetId) || null;
   const presetsHtml = presets.map((p) => `
     <div class="cl-preset-wrap">
-      <button class="cl-preset-btn ${clPresetId === p.id ? "active" : ""}" data-cl-preset="${p.id}">${p.name}</button>
-      ${p.starter ? "" : `<button class="cl-preset-del" data-cl-del-preset="${p.id}" title="Delete preset">×</button>`}
+      <button class="cl-preset-btn ${p.aiGoal ? "cl-preset-ai" : ""} ${clPresetId === p.id ? "active" : ""}" data-cl-preset="${p.id}" title="${p.aiGoal ? "Auto-generated from your Log tab Goals" : "Saved custom preset"}">${p.aiGoal ? "✨ " : ""}${p.name}</button>
+      ${p.aiGoal ? "" : `<button class="cl-preset-del" data-cl-del-preset="${p.id}" title="Delete preset">×</button>`}
     </div>
   `).join("");
+
+  const aiGoalHint = activePreset && activePreset.aiGoal && (activePreset.goal || activePreset.reason)
+    ? `<div class="cl-goal-note">🎯 <b>${activePreset.goal || activePreset.name}</b>${activePreset.reason ? ` — ${activePreset.reason}` : ""}</div>`
+    : (!getAiGoalPresets(catMap).length
+      ? `<div class="cl-goal-note muted">Set plain-text <b>Goals</b> on the Log tab and sync to auto-generate AI Goal Views here, or tap <b>+ Save View</b> for your own presets.</div>`
+      : "");
 
   const tagOptions = `<option value="" ${!clTagKey ? "selected" : ""}>Tag overlay: None</option>` +
     catalog.filter((c) => c.is_binary || c.category === "habits").map((c) =>
@@ -422,7 +398,7 @@ export function renderChartLabCard() {
       <div class="w2-head">
         <div>
           <div class="w2-title">📈 Chart Lab</div>
-          <div class="w2-sub">Overlay up to 3 metrics + tag events with smoothing & lag shift</div>
+          <div class="w2-sub">Dynamic AI Goal Views + custom 3-metric overlays</div>
         </div>
         ${rPill}
       </div>
@@ -431,6 +407,7 @@ export function renderChartLabCard() {
         ${presetsHtml}
         <button class="cl-preset-btn cl-save-preset" id="clSavePresetBtn">+ Save View</button>
       </div>
+      ${aiGoalHint}
 
       <div class="cl-pickers">
         <label class="cl-pick-box cl-a">
@@ -485,24 +462,24 @@ export function bindChartLabHandlers(container, rerender) {
   const selTag = container.querySelector("#clSelTag");
   const selLag = container.querySelector("#clLagSel");
 
-  if (selA) selA.onchange = (e) => { clKeyA = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
-  if (selB) selB.onchange = (e) => { clKeyB = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
-  if (selC) selC.onchange = (e) => { clKeyC = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
-  if (selTag) selTag.onchange = (e) => { clTagKey = e.target.value; clPresetId = ""; rerender(); };
-  if (selLag) selLag.onchange = (e) => { clLag = Number(e.target.value); clPresetId = ""; rerender(); };
+  if (selA) selA.onchange = (e) => { clUserTouched = true; clKeyA = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
+  if (selB) selB.onchange = (e) => { clUserTouched = true; clKeyB = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
+  if (selC) selC.onchange = (e) => { clUserTouched = true; clKeyC = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
+  if (selTag) selTag.onchange = (e) => { clUserTouched = true; clTagKey = e.target.value; clPresetId = ""; rerender(); };
+  if (selLag) selLag.onchange = (e) => { clUserTouched = true; clLag = Number(e.target.value); clPresetId = ""; rerender(); };
 
   container.querySelectorAll("[data-cl-range]").forEach((b) => {
-    b.onclick = () => { clRange = Number(b.dataset.clRange); clScrubIdx = null; rerender(); };
+    b.onclick = () => { clUserTouched = true; clRange = Number(b.dataset.clRange); clScrubIdx = null; rerender(); };
   });
   container.querySelectorAll("[data-cl-smooth]").forEach((b) => {
-    b.onclick = () => { clSmooth = b.dataset.clSmooth; rerender(); };
+    b.onclick = () => { clUserTouched = true; clSmooth = b.dataset.clSmooth; rerender(); };
   });
 
   const presets = getAllPresets(catMap);
   container.querySelectorAll("[data-cl-preset]").forEach((b) => {
     b.onclick = () => {
       const found = presets.find((p) => p.id === b.dataset.clPreset);
-      if (found) { applyPresetObj(found, catMap); rerender(); }
+      if (found) { clUserTouched = true; applyPresetObj(found, catMap); rerender(); }
     };
   });
 
@@ -529,6 +506,7 @@ export function bindChartLabHandlers(container, rerender) {
         keyA: clKeyA, keyB: clKeyB, keyC: clKeyC, tagKey: clTagKey,
         smooth: clSmooth, lag: clLag, range: clRange,
       });
+      clUserTouched = true;
       clPresetId = id;
       markConfigPending();
       rerender();
