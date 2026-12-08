@@ -52,10 +52,17 @@ function fmtCompact(val, unit = "") {
   return `${s}${["h", "L", "m", "%", "g"].includes(unit) ? unit : ""}`;
 }
 
-function binaryBadgeHtml(val, large = false) {
-  const yes = Number(val) >= 1;
+function binaryBadgeHtml(val, large = false, ev = null) {
   const cls = large ? "bin-badge-lg" : "bin-badge";
-  return `<span class="${cls} ${yes ? "yes" : "no"}" title="${yes ? "Completed" : "Not logged"}">${yes ? "✓" : "✕"}</span>`;
+  const isOn = Number(val) >= 1;
+  if (ev && ev.hit !== null && ev.hit !== undefined) {
+    if (ev.hit) return `<span class="${cls} yes" title="Goal hit">✓</span>`;
+    const missCls = ev.tier === "red" ? "bad" : "no";
+    return `<span class="${cls} ${missCls}" title="Goal missed">✕</span>`;
+  }
+  return isOn
+    ? `<span class="${cls} neutral-on" title="Logged">●</span>`
+    : `<span class="${cls} neutral-off" title="Not logged">–</span>`;
 }
 
 function ringSvg(pct, tier, mini = false) {
@@ -341,7 +348,7 @@ function renderSummaryView(container, day, selDate) {
       ? (Number(val) >= 1 ? "Done" : "Not logged")
       : (ev.labelRange ? `${ev.labelRange}${item.unit === "kcal" ? "" : item.unit}` : (ev.target !== undefined ? `${ev.dir === "lte" ? "≤" : "/"} ${fmtCompact(ev.target, item.unit)}` : ""));
     const visual = item.is_binary
-      ? `<div class="ring-wrap">${binaryBadgeHtml(val, true)}</div>`
+      ? `<div class="ring-wrap">${binaryBadgeHtml(val, true, ev)}</div>`
       : `<div class="ring-wrap">${ringSvg(ev.pct, ev.tier, false)}<div class="ring-center">${fmtCompact(val, item.unit)}</div></div>`;
     return `
       <div class="ring-tile ${ev.tier === "gold" ? "gold-glow" : ""}" data-drill="${item.category}">
@@ -1241,11 +1248,11 @@ function renderGoalsModalList() {
         <div class="goal-manual-bar">
           <button class="dir-btn ${g.dir}" title="Toggle goal direction (≥ or ≤)">${g.dir === "lte" ? "≤" : "≥"}</button>
           <input type="number" step="any" min="0" class="goal-val-input" value="${g.value}" placeholder="${ph}" />
-          ${item.unit ? `<span class="source-sub">${item.unit}</span>` : ""}
+          ${item.is_binary ? `<span class="source-sub">${g.dir === "lte" ? "(0 = avoid)" : "(1 = do daily)"}</span>` : (item.unit ? `<span class="source-sub">${item.unit}</span>` : "")}
         </div>
       `;
     } else {
-      let offNote = "Off — excluded from Goals pill";
+      let offNote = item.is_binary ? "Neutral tag — logged without pass/fail grading" : "Off — excluded from Goals pill";
       if (builtin) offNote += ` · ${builtin.source} (${builtin.dir === "lte" ? "≤" : "≥"}${builtin.value}${item.unit}) in drill-down`;
       else if (getBiometricBandMode(item)) offNote += " · 30D Norm in drill-down";
       else if (item.is_scale) offNote += " · 1–10 scale colors";
@@ -1280,8 +1287,11 @@ function renderGoalsModalList() {
         const nextMode = btn.dataset.gm;
         const cur = draftGoals[item.key] || { ...g };
         cur.mode = nextMode;
-        if (nextMode === "manual" && cur.value === "" && (item.default_goal ?? builtin?.value) !== undefined && (item.default_goal ?? builtin?.value) !== null) {
-          cur.value = String(item.default_goal ?? builtin.value);
+        if (nextMode === "manual" && cur.value === "") {
+          if (item.is_binary) cur.value = cur.dir === "lte" ? "0" : "1";
+          else if ((item.default_goal ?? builtin?.value) !== undefined && (item.default_goal ?? builtin?.value) !== null) {
+            cur.value = String(item.default_goal ?? builtin.value);
+          }
         }
         draftGoals[item.key] = cur;
         renderGoalsModalList();
@@ -1293,6 +1303,12 @@ function renderGoalsModalList() {
       dirBtn.onclick = () => {
         const cur = draftGoals[item.key] || { ...g };
         cur.dir = cur.dir === "gte" ? "lte" : "gte";
+        if (item.is_binary && (cur.value === "" || cur.value === "0" || cur.value === "1")) {
+          cur.value = cur.dir === "lte" ? "0" : "1";
+          draftGoals[item.key] = cur;
+          renderGoalsModalList();
+          return;
+        }
         draftGoals[item.key] = cur;
         dirBtn.textContent = cur.dir === "lte" ? "≤" : "≥";
         dirBtn.className = `dir-btn ${cur.dir}`;

@@ -197,10 +197,26 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
   }
   const v = Number(val);
 
+  // 1. Binary tags: neutral by default; graded only when opted into a Manual goal (>= 1 build, <= 0 avoid)
   if (item.is_binary) {
+    const hasGoal = goalObj && goalObj.mode === "manual" && goalObj.value !== null && goalObj.value !== undefined && !isNaN(Number(goalObj.value));
+    if (hasGoal) {
+      const g = Number(goalObj.value);
+      const dir = goalObj.dir || "gte";
+      if (dir === "lte") {
+        const ok = v <= g;
+        return ok
+          ? { tier: "green", pct: 1, ratio: 0, hit: true, source: "Goal", target: g, dir: "lte" }
+          : { tier: "red", pct: 0.35, ratio: 2, hit: false, source: "Goal", target: g, dir: "lte" };
+      }
+      const ok = v >= g;
+      return ok
+        ? { tier: "green", pct: 1, ratio: 1, hit: true, source: "Goal", target: g, dir: "gte" }
+        : { tier: "yellow", pct: 0, ratio: 0, hit: false, source: "Goal", target: g, dir: "gte" };
+    }
     return v >= 1
-      ? { tier: "green", pct: 1, ratio: 1, hit: true, source: "Habit" }
-      : { tier: "none", pct: 0, ratio: 0, hit: false, source: "Habit" };
+      ? { tier: "info", pct: 1, ratio: 1, hit: null, source: "Tag" }
+      : { tier: "none", pct: 0, ratio: 0, hit: null, source: "Tag" };
   }
 
   // 2a. Dynamic Readiness Strain Target Band (Active Burn in Auto mode)

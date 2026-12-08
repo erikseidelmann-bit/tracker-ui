@@ -1244,3 +1244,16 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .goal-mode-hint.auto { color: #7dd3fc; }
 .goal-manual-bar, .goal-auto-bar { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .goal-offset-input { width: 72px; padding: 4px 7px; font-size: 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; text-align: center; }
+
+.bin-badge.neutral-on, .bin-badge-lg.neutral-on {
+  background: rgba(56, 189, 248, 0.16); color: var(--accent);
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+}
+.bin-badge.neutral-off, .bin-badge-lg.neutral-off {
+  background: rgba(148, 163, 184, 0.08); color: var(--muted);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+}
+.bin-badge.bad, .bin-badge-lg.bad {
+  background: rgba(239, 68, 68, 0.18); color: #f87171;
+  border: 1.5px solid rgba(239, 68, 68, 0.65);
+}

@@ -41,7 +41,7 @@ const HELP_SECTIONS = [
       },
       {
         term: "Color Tiers (Red / Orange / Green / Gold ✦ / Blue)",
-        body: "Red = Short of target; Orange = Close; Green = Hit target or inside your normal range; Gold ✦ = Crushed it (standout day); Blue = Neutral context (like temperature or rain) with no pass/fail grade."
+        body: "Red = Short of target; Orange = Close; Green = Hit target or inside your normal range; Gold ✦ = Crushed it (standout day); Blue = Neutral context (weather, or tags logged without an explicit goal). Tags stay neutral by default unless you opt a specific tag into a Manual goal (≥ 1 to build, ≤ 0 to avoid) in 🎯 Goals & Layout."
       },
       {
         term: "Auto-Grading Priority (Why Unconfigured Metrics Still Have Colors)",
