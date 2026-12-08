@@ -1232,3 +1232,15 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .help-item { background: rgba(15,23,42,0.55); border: 1px solid rgba(51,65,85,0.65); border-radius: 10px; padding: 8px 10px; margin-bottom: 7px; }
 .help-term { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 3px; }
 .help-def { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+.goal-row-v2 { flex-direction: column; align-items: stretch; gap: 6px; padding: 9px 0; }
+.goal-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.goal-top-ctrls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.goal-mode-seg { display: inline-flex; background: rgba(15,23,42,0.75); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.gm-btn { background: transparent; border: none; color: var(--muted); font-size: 11px; font-weight: 600; padding: 4px 7px; cursor: pointer; }
+.gm-btn.active { background: rgba(56,189,248,0.22); color: #e0f2fe; }
+.goal-row-bot { display: flex; align-items: center; gap: 6px; }
+.goal-mode-hint { font-size: 11.5px; color: var(--muted); }
+.goal-mode-hint.auto { color: #7dd3fc; }
+.goal-manual-bar, .goal-auto-bar { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.goal-offset-input { width: 72px; padding: 4px 7px; font-size: 12px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; text-align: center; }

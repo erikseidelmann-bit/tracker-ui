@@ -303,18 +303,24 @@ function renderMacroBankCard(calcDays, selDate, rangeDays) {
     { key: "fiber_g", label: "Fiber", unit: "g", def: 28 }
   ];
 
-  const customCalGoal = state.goals && state.goals.calories_in && state.goals.calories_in.value !== null && state.goals.calories_in.value !== undefined
-    ? Number(state.goals.calories_in.value)
-    : null;
+  const calCfg = state.goals && state.goals.calories_in;
+  const calIsManual = (typeof calCfg === "number" && calCfg > 0) || (calCfg && typeof calCfg === "object" && (calCfg.mode === "manual" || (!calCfg.mode && calCfg.value != null)) && Number(calCfg.value) > 0);
+  const calIsOff = Boolean(calCfg && typeof calCfg === "object" && calCfg.mode === "off");
+  const calOffset = calIsOff ? 0 : (calCfg && typeof calCfg === "object" && calCfg.offset !== undefined && calCfg.offset !== null && !isNaN(Number(calCfg.offset)) ? Number(calCfg.offset) : -350);
 
   const rows = metrics.map((m) => {
     const item = byKey[m.key];
     const actualSum = logged.reduce((s, w) => s + Number(w.data.v[m.key] || 0), 0);
     let paceTarget, weekTarget;
-    if (m.key === "calories_in" && (customCalGoal === null || isNaN(customCalGoal))) {
-      paceTarget = logged.reduce((s, w) => s + Number(w.data.v.total_kcal || m.def), 0);
-      const avgBurn = paceTarget / Math.max(1, logged.length);
-      weekTarget = avgBurn * 7;
+    let displayLabel = m.label;
+    if (m.key === "calories_in" && !calIsManual) {
+      paceTarget = logged.reduce((s, w) => {
+        const burn = Number(w.data.v.total_kcal || m.def);
+        return s + Math.max(1500, burn + calOffset);
+      }, 0);
+      const avgTarget = paceTarget / Math.max(1, logged.length);
+      weekTarget = avgTarget * 7;
+      if (calOffset !== 0) displayLabel = `Calories (${calOffset > 0 ? "+" : ""}${calOffset}/d)`;
     } else {
       const dailyTarget = item ? (getEffectiveGoalObj(item, selDay).value || m.def) : m.def;
       paceTarget = dailyTarget * logged.length;
@@ -351,7 +357,7 @@ function renderMacroBankCard(calcDays, selDate, rangeDays) {
     return `
       <div class="bank-row">
         <div class="contrib-top">
-          <span><b>${m.label}</b> · ${Math.round(actualSum).toLocaleString()} / ${Math.round(isWeekly ? weekTarget : paceTarget).toLocaleString()} ${m.unit}</span>
+          <span><b>${displayLabel}</b> · ${Math.round(actualSum).toLocaleString()} / ${Math.round(isWeekly ? weekTarget : paceTarget).toLocaleString()} ${m.unit}</span>
           <span class="source-sub">${rightNote}</span>
         </div>
         <div class="bank-track">

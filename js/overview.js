@@ -3,7 +3,8 @@ import {
   getCatalog, getCatalogMap, getHeroMetrics, getOrderedCategories, isMetricOnMain,
   isDateProtected, toggleProtectedDate, getMergedDay, getBaselineStats,
   getEffectiveGoalObj, evaluateItemForDay, computeStreakForMetric,
-  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh} from "./state.js";
+  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh, getDynamicGoalSpec, getDefaultGoalMode
+} from "./state.js";
 import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
 import {
   renderReadinessCard, renderVitalsModules, renderSleepModules,
@@ -338,7 +339,7 @@ function renderSummaryView(container, day, selDate) {
     const ev = evaluateItemForDay(item, day, base);
     const subTarget = item.is_binary
       ? (Number(val) >= 1 ? "Done" : "Not logged")
-      : (ev.target !== undefined ? `${ev.dir === "lte" ? "≤" : "/"} ${fmtCompact(ev.target, item.unit)}` : "");
+      : (ev.labelRange ? `${ev.labelRange}${item.unit === "kcal" ? "" : item.unit}` : (ev.target !== undefined ? `${ev.dir === "lte" ? "≤" : "/"} ${fmtCompact(ev.target, item.unit)}` : ""));
     const visual = item.is_binary
       ? `<div class="ring-wrap">${binaryBadgeHtml(val, true)}</div>`
       : `<div class="ring-wrap">${ringSvg(ev.pct, ev.tier, false)}<div class="ring-center">${fmtCompact(val, item.unit)}</div></div>`;
@@ -369,7 +370,7 @@ function renderSummaryView(container, day, selDate) {
       if (item.is_binary) {
         subHtml = "";
       } else if (ev.target !== undefined) {
-        subHtml = `<div class="stat-goal">${ev.dir === "lte" ? "≤" : "≥"} ${fmtCompact(ev.target, item.unit)}</div>`;
+        subHtml = `<div class="stat-goal">${ev.labelRange ? `${ev.labelRange}${item.unit === "kcal" ? " kcal" : (item.unit ? " " + item.unit : "")}` : `${ev.dir === "lte" ? "≤" : "≥"} ${fmtCompact(ev.target, item.unit)}`}</div>`;
       } else if (item.is_scale) {
         subHtml = `<div class="stat-goal">${val >= 9 ? "Crushed ✦" : (val >= 7 ? "Good" : (val >= 5 ? "Okay" : (val ? "Low" : "—")))}</div>`;
       } else if (needBase) {
@@ -1216,32 +1217,56 @@ function renderGoalsModalList() {
   }
 
   items.forEach((item) => {
-    const g = draftGoals[item.key] || { value: "", dir: item.default_dir || "gte" };
-    const pinned = Boolean(draftMain[item.key]);
+    const dynSpec = getDynamicGoalSpec(item);
     const builtin = getBuiltinTarget(item);
-    let defHint = item.unit ? `Unit: ${item.unit}` : "No default goal";
-    if (item.default_goal !== undefined && item.default_goal !== null) {
-      defHint = `Default: ${item.default_dir === "lte" ? "≤" : "≥"} ${item.default_goal}${item.unit}`;
-    } else if (builtin) {
-      defHint = `${builtin.source}: ${builtin.dir === "lte" ? "≤" : "≥"} ${builtin.value}${item.unit}`;
-    } else if (item.is_scale) {
-      defHint = "Scale 1–10 (9–10 crushed)";
-    } else if (getBiometricBandMode(item)) {
-      defHint = "Auto-graded vs 30D Norm";
+    const g = draftGoals[item.key] || { mode: getDefaultGoalMode(item), value: "", dir: item.default_dir || (builtin ? builtin.dir : "gte"), offset: "-350" };
+    const pinned = Boolean(draftMain[item.key]);
+
+    let detailHtml = "";
+    if (g.mode === "auto" && dynSpec) {
+      if (dynSpec.kind === "burn_offset") {
+        detailHtml = `
+          <div class="goal-auto-bar">
+            <span>Auto: Burn</span>
+            <input type="number" step="50" class="goal-offset-input" value="${g.offset}" title="Negative = weight-loss deficit, 0 = maintenance, positive = surplus" />
+            <span>kcal (e.g. -350 cut)</span>
+          </div>
+        `;
+      } else {
+        detailHtml = `<div class="goal-mode-hint auto">⚡ ${dynSpec.desc}</div>`;
+      }
+    } else if (g.mode === "manual") {
+      const ph = item.default_goal ?? builtin?.value ?? "Target";
+      detailHtml = `
+        <div class="goal-manual-bar">
+          <button class="dir-btn ${g.dir}" title="Toggle goal direction (≥ or ≤)">${g.dir === "lte" ? "≤" : "≥"}</button>
+          <input type="number" step="any" min="0" class="goal-val-input" value="${g.value}" placeholder="${ph}" />
+          ${item.unit ? `<span class="source-sub">${item.unit}</span>` : ""}
+        </div>
+      `;
+    } else {
+      let offNote = "Off — excluded from Goals pill";
+      if (builtin) offNote += ` · ${builtin.source} (${builtin.dir === "lte" ? "≤" : "≥"}${builtin.value}${item.unit}) in drill-down`;
+      else if (getBiometricBandMode(item)) offNote += " · 30D Norm in drill-down";
+      else if (item.is_scale) offNote += " · 1–10 scale colors";
+      detailHtml = `<div class="goal-mode-hint">${offNote}</div>`;
     }
 
     const row = document.createElement("div");
-    row.className = "goal-row";
+    row.className = "goal-row goal-row-v2";
     row.innerHTML = `
-      <div class="goal-info">
+      <div class="goal-row-top">
         <div class="source-name">${item.label}</div>
-        <div class="source-sub">${defHint}</div>
+        <div class="goal-top-ctrls">
+          <button class="pin-btn ${pinned ? "active" : ""}" title="Show on main Overview card">Main</button>
+          <div class="goal-mode-seg">
+            ${dynSpec ? `<button class="gm-btn ${g.mode === "auto" ? "active" : ""}" data-gm="auto">Auto</button>` : ""}
+            <button class="gm-btn ${g.mode === "manual" ? "active" : ""}" data-gm="manual">Manual</button>
+            <button class="gm-btn ${g.mode === "off" ? "active" : ""}" data-gm="off">Off</button>
+          </div>
+        </div>
       </div>
-      <div class="goal-ctrls">
-        <button class="pin-btn ${pinned ? "active" : ""}" title="Show on main Overview card">Main</button>
-        <button class="dir-btn ${g.dir}" title="Toggle goal direction (≥ or ≤)">${g.dir === "lte" ? "≤" : "≥"}</button>
-        <input type="number" step="any" min="0" class="goal-val-input" value="${g.value}" placeholder="${item.default_goal ?? builtin?.value ?? "—"}" />
-      </div>
+      <div class="goal-row-bot">${detailHtml}</div>
     `;
 
     const pinBtn = row.querySelector(".pin-btn");
@@ -1250,18 +1275,47 @@ function renderGoalsModalList() {
       pinBtn.classList.toggle("active", draftMain[item.key]);
     };
 
+    row.querySelectorAll("[data-gm]").forEach((btn) => {
+      btn.onclick = () => {
+        const nextMode = btn.dataset.gm;
+        const cur = draftGoals[item.key] || { ...g };
+        cur.mode = nextMode;
+        if (nextMode === "manual" && cur.value === "" && (item.default_goal ?? builtin?.value) !== undefined && (item.default_goal ?? builtin?.value) !== null) {
+          cur.value = String(item.default_goal ?? builtin.value);
+        }
+        draftGoals[item.key] = cur;
+        renderGoalsModalList();
+      };
+    });
+
     const dirBtn = row.querySelector(".dir-btn");
-    dirBtn.onclick = () => {
-      const nextDir = (draftGoals[item.key]?.dir || item.default_dir || "gte") === "gte" ? "lte" : "gte";
-      draftGoals[item.key] = { value: draftGoals[item.key]?.value ?? "", dir: nextDir };
-      dirBtn.textContent = nextDir === "lte" ? "≤" : "≥";
-      dirBtn.className = `dir-btn ${nextDir}`;
-    };
+    if (dirBtn) {
+      dirBtn.onclick = () => {
+        const cur = draftGoals[item.key] || { ...g };
+        cur.dir = cur.dir === "gte" ? "lte" : "gte";
+        draftGoals[item.key] = cur;
+        dirBtn.textContent = cur.dir === "lte" ? "≤" : "≥";
+        dirBtn.className = `dir-btn ${cur.dir}`;
+      };
+    }
 
     const valInp = row.querySelector(".goal-val-input");
-    valInp.oninput = () => {
-      draftGoals[item.key] = { value: valInp.value, dir: draftGoals[item.key]?.dir || item.default_dir || "gte" };
-    };
+    if (valInp) {
+      valInp.oninput = () => {
+        const cur = draftGoals[item.key] || { ...g };
+        cur.value = valInp.value;
+        draftGoals[item.key] = cur;
+      };
+    }
+
+    const offInp = row.querySelector(".goal-offset-input");
+    if (offInp) {
+      offInp.oninput = () => {
+        const cur = draftGoals[item.key] || { ...g };
+        cur.offset = offInp.value;
+        draftGoals[item.key] = cur;
+      };
+    }
 
     listEl.appendChild(row);
   });
@@ -1279,16 +1333,31 @@ function openGoalsModal(initialCat = "all", initialQuery = "") {
     draftMain[item.key] = isMetricOnMain(item);
     const raw = state.goals ? state.goals[item.key] : undefined;
     const builtin = getBuiltinTarget(item);
+    const dynSpec = getDynamicGoalSpec(item);
     const defDir = item.default_dir || (builtin ? builtin.dir : "gte");
+    const defMode = getDefaultGoalMode(item);
+    const defOffset = String(item.default_offset ?? dynSpec?.defaultOffset ?? -350);
+
     if (typeof raw === "number") {
-      draftGoals[item.key] = { value: String(raw), dir: defDir };
+      draftGoals[item.key] = { mode: "manual", value: String(raw), dir: defDir, offset: defOffset };
     } else if (raw && typeof raw === "object") {
+      const hasVal = raw.value !== null && raw.value !== undefined && raw.value !== "";
+      const m = (raw.mode === "auto" || raw.mode === "manual" || raw.mode === "off")
+        ? raw.mode
+        : (hasVal ? "manual" : defMode);
       draftGoals[item.key] = {
-        value: raw.value !== null && raw.value !== undefined ? String(raw.value) : "",
-        dir: raw.dir === "lte" || raw.dir === "gte" ? raw.dir : defDir
+        mode: (m === "auto" && !dynSpec) ? (hasVal ? "manual" : "off") : m,
+        value: hasVal ? String(raw.value) : (m === "manual" && item.default_goal != null ? String(item.default_goal) : ""),
+        dir: raw.dir === "lte" || raw.dir === "gte" ? raw.dir : defDir,
+        offset: raw.offset !== undefined && raw.offset !== null ? String(raw.offset) : defOffset
       };
     } else {
-      draftGoals[item.key] = { value: "", dir: defDir };
+      draftGoals[item.key] = {
+        mode: defMode,
+        value: defMode === "manual" && item.default_goal != null ? String(item.default_goal) : "",
+        dir: defDir,
+        offset: defOffset
+      };
     }
   });
 
@@ -1312,13 +1381,33 @@ export function initOverviewTab() {
     getCatalog().forEach((item) => {
       const g = draftGoals[item.key];
       const builtin = getBuiltinTarget(item);
+      const dynSpec = getDynamicGoalSpec(item);
       const defDir = item.default_dir || (builtin ? builtin.dir : "gte");
+      const defMode = getDefaultGoalMode(item);
+      const defOffset = item.default_offset ?? dynSpec?.defaultOffset ?? -350;
+
       if (g) {
-        const trimmed = String(g.value).trim();
-        const parsed = trimmed === "" ? null : Number(trimmed);
-        const dirChanged = g.dir !== defDir;
-        if ((parsed !== null && !isNaN(parsed) && parsed >= 0) || dirChanged) {
-          nextGoals[item.key] = { value: parsed !== null && !isNaN(parsed) ? parsed : null, dir: g.dir };
+        if (g.mode === "off") {
+          if (defMode !== "off") nextGoals[item.key] = { mode: "off" };
+        } else if (g.mode === "auto" && dynSpec) {
+          if (dynSpec.kind === "burn_offset") {
+            const parsedOff = Number(g.offset);
+            const cleanOff = isNaN(parsedOff) ? defOffset : Math.max(-1200, Math.min(1200, Math.round(parsedOff)));
+            if (defMode !== "auto" || cleanOff !== defOffset) {
+              nextGoals[item.key] = { mode: "auto", offset: cleanOff };
+            }
+          } else if (defMode !== "auto") {
+            nextGoals[item.key] = { mode: "auto" };
+          }
+        } else if (g.mode === "manual") {
+          const trimmed = String(g.value).trim();
+          const parsed = trimmed === "" ? null : Number(trimmed);
+          if (parsed !== null && !isNaN(parsed) && parsed >= 0) {
+            const isSameAsDefault = (defMode === "manual" && item.default_goal != null && Number(item.default_goal) === parsed && g.dir === defDir);
+            if (!isSameAsDefault) {
+              nextGoals[item.key] = { mode: "manual", value: parsed, dir: g.dir };
+            }
+          }
         }
       }
       if (draftMain[item.key] !== Boolean(item.default_main)) {

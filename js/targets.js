@@ -203,9 +203,60 @@ export function evaluateMetricHealth(item, val, goalObj, baseStats = null) {
       : { tier: "none", pct: 0, ratio: 0, hit: false, source: "Habit" };
   }
 
-  if (goalObj && goalObj.value !== null && goalObj.value !== undefined && !isNaN(Number(goalObj.value))) {
+  // 2a. Dynamic Readiness Strain Target Band (Active Burn in Auto mode)
+  if (goalObj && goalObj.kind === "strain_band" && goalObj.low !== undefined && goalObj.high !== undefined) {
+    const lo = Number(goalObj.low), hi = Number(goalObj.high);
+    const mode = goalObj.readinessMode || "Steady";
+    const pct = lo > 0 ? Math.max(0, Math.min(1, v / lo)) : 1;
+    let tier = "red", hit = false;
+    if (v >= lo && v <= hi) {
+      hit = true;
+      tier = (mode === "Push" && v >= lo + (hi - lo) * 0.72) ? "gold" : "green";
+    } else if (v > hi) {
+      if (mode === "Push") {
+        hit = true;
+        tier = v <= hi * 1.35 ? "gold" : "green";
+      } else if (mode === "Steady") {
+        hit = v <= hi * 1.15;
+        tier = hit ? "green" : "yellow";
+      } else {
+        hit = v <= hi * 1.05;
+        tier = hit ? "green" : "yellow";
+      }
+    } else if (v >= lo * 0.6) {
+      tier = "yellow";
+    }
+    return { tier, pct, ratio: lo > 0 ? v / lo : 1, hit, source: goalObj.source || "Readiness", target: lo, high: hi, dir: "band", labelRange: `${Math.round(lo)}–${Math.round(hi)}` };
+  }
+
+  // 2b. Dynamic Calorie Target Pocket (Burn + Offset in Auto mode)
+  if (goalObj && goalObj.kind === "cal_deficit" && goalObj.target > 0) {
+    const t = Number(goalObj.target);
+    const off = Number(goalObj.offset ?? -350);
+    const ratio = v / t;
+    const pct = Math.max(0, Math.min(1, ratio));
+    let tier = "red", hit = false;
+    if (off < 0) {
+      if (ratio >= 0.93 && ratio <= 1.02) { tier = "gold"; hit = true; }
+      else if (ratio >= 0.85 && ratio <= 1.06) { tier = "green"; hit = true; }
+      else if ((ratio >= 0.72 && ratio < 0.85) || (ratio > 1.06 && ratio <= 1.18)) { tier = "yellow"; hit = false; }
+    } else {
+      if (ratio >= 0.95 && ratio <= 1.05) { tier = "gold"; hit = true; }
+      else if (ratio >= 0.88 && ratio <= 1.10) { tier = "green"; hit = true; }
+      else if ((ratio >= 0.75 && ratio < 0.88) || (ratio > 1.10 && ratio <= 1.22)) { tier = "yellow"; hit = false; }
+    }
+    return { tier, pct, ratio, hit, source: goalObj.source || "Deficit", target: t, dir: "band", labelRange: `~${Math.round(t).toLocaleString()}` };
+  }
+
+  // 2c. Explicit Manual / Garmin Dynamic Goal
+  if (goalObj && goalObj.mode !== "off" && goalObj.value !== null && goalObj.value !== undefined && !isNaN(Number(goalObj.value))) {
     const res = evaluateByNumericTarget(v, goalObj.value, goalObj.dir, item.key, item.is_scale);
     return { ...res, source: goalObj.source || "Goal", target: goalObj.value, dir: goalObj.dir };
+  }
+
+  // If user explicitly turned off a habit/manual goal (with no RDA/30D norm), render neutral
+  if (goalObj && goalObj.explicitOff && !getBuiltinTarget(item) && !getBiometricBandMode(item) && !item.is_scale) {
+    return { tier: "info", pct: 1, ratio: 1, hit: null, source: "" };
   }
 
   if (item.is_scale) {

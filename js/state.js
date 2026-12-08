@@ -429,32 +429,124 @@ export function getAllTimeRecord(key) {
   return (state.dashboardData && state.dashboardData.all_time && state.dashboardData.all_time[key]) || null;
 }
 
+let _strainProvider = null;
+export function registerStrainProvider(fn) {
+  _strainProvider = fn;
+}
+
+export function getDynamicGoalSpec(item) {
+  if (!item) return null;
+  if (item.key === "active_kcal" || item.dyn_mode === "readiness_strain") {
+    return { kind: "readiness_strain", desc: "Auto: Today's Readiness Strain Target", defaultMode: "auto" };
+  }
+  if (item.key === "calories_in" || item.dyn_mode === "burn_offset") {
+    return { kind: "burn_offset", desc: "Auto: Garmin Burn + offset", defaultOffset: -350, defaultMode: "auto" };
+  }
+  if (item.key === "steps") {
+    return { kind: "garmin_dyn", dynKey: "steps_goal", fallback: 10000, desc: "Auto: Garmin Dynamic Steps Goal", defaultMode: "auto" };
+  }
+  if (item.key === "sleep_hours") {
+    return { kind: "garmin_dyn", dynKey: "sleep_hours_goal", fallback: 7.5, desc: "Auto: Garmin Sleep Need (7.5h fallback)", defaultMode: "auto" };
+  }
+  if (item.key === "floors") {
+    return { kind: "garmin_dyn", dynKey: "floors_goal", fallback: 10, desc: "Auto: Garmin Dynamic Floors Goal", defaultMode: "off" };
+  }
+  if (item.dyn_key) {
+    return { kind: "garmin_dyn", dynKey: item.dyn_key, fallback: item.default_goal ?? null, desc: "Auto: Garmin Dynamic Target", defaultMode: item.default_mode || "auto" };
+  }
+  return null;
+}
+
+export function getDefaultGoalMode(item) {
+  if (!item) return "off";
+  if (item.default_mode === "auto" || item.default_mode === "manual" || item.default_mode === "off") {
+    return item.default_mode;
+  }
+  const dyn = getDynamicGoalSpec(item);
+  if (dyn) return dyn.defaultMode;
+  if (item.default_goal !== undefined && item.default_goal !== null) return "manual";
+  return "off";
+}
+
 export function getEffectiveGoalObj(item, dayObj) {
-  if (!item) return { value: null, dir: "gte", isCustom: false, source: "" };
+  if (!item) return { value: null, dir: "gte", isCustom: false, mode: "off", source: "" };
   const rawCustom = state.goals ? state.goals[item.key] : undefined;
+  const dynSpec = getDynamicGoalSpec(item);
+
+  let mode = null;
   let customVal = null;
   let customDir = null;
+  let customOffset = null;
 
   if (typeof rawCustom === "number" && !isNaN(rawCustom)) {
+    mode = "manual";
     customVal = rawCustom;
   } else if (rawCustom && typeof rawCustom === "object") {
+    if (rawCustom.mode === "auto" || rawCustom.mode === "manual" || rawCustom.mode === "off") {
+      mode = rawCustom.mode;
+    }
     if (rawCustom.value !== null && rawCustom.value !== undefined && rawCustom.value !== "" && !isNaN(Number(rawCustom.value))) {
       customVal = Number(rawCustom.value);
     }
     if (rawCustom.dir === "gte" || rawCustom.dir === "lte") customDir = rawCustom.dir;
+    if (rawCustom.offset !== null && rawCustom.offset !== undefined && rawCustom.offset !== "" && !isNaN(Number(rawCustom.offset))) {
+      customOffset = Number(rawCustom.offset);
+    }
+    if (!mode && customVal !== null) mode = "manual";
   }
 
+  if (!mode) mode = getDefaultGoalMode(item);
+  if (mode === "auto" && !dynSpec) mode = customVal !== null ? "manual" : "off";
+
   const dir = customDir || item.default_dir || "gte";
-  if (customVal !== null && (dir === "lte" ? customVal >= 0 : customVal > 0)) {
-    return { value: customVal, dir, isCustom: true, source: "Goal" };
+
+  if (mode === "off") {
+    return { value: null, dir, isCustom: rawCustom !== undefined, mode: "off", explicitOff: rawCustom !== undefined, source: "" };
   }
-  if (item.dyn_key && dayObj && dayObj.meta && dayObj.meta[item.dyn_key] > 0) {
-    return { value: Number(dayObj.meta[item.dyn_key]), dir, isCustom: false, source: "Garmin" };
+
+  if (mode === "manual") {
+    const val = customVal !== null ? customVal : (item.default_goal !== undefined && item.default_goal !== null ? Number(item.default_goal) : null);
+    if (val !== null && (dir === "lte" ? val >= 0 : val > 0)) {
+      return { value: val, dir, isCustom: customVal !== null, mode: "manual", source: "Goal" };
+    }
+    return { value: null, dir, isCustom: false, mode: "off", source: "" };
   }
-  if (item.default_goal !== undefined && item.default_goal !== null) {
-    return { value: Number(item.default_goal), dir, isCustom: false, source: "Goal" };
+
+  // mode === "auto"
+  if (dynSpec.kind === "readiness_strain") {
+    const st = _strainProvider ? _strainProvider(dayObj) : null;
+    if (st && st.low > 0 && st.high > 0) {
+      return {
+        value: st.low, low: st.low, high: st.high, readinessMode: st.mode,
+        dir: "band", kind: "strain_band", mode: "auto", isCustom: false,
+        source: "Readiness", labelRange: `${Math.round(st.low)}–${Math.round(st.high)}`
+      };
+    }
+    return { value: null, dir: "gte", isCustom: false, mode: "auto", source: "Readiness" };
   }
-  return { value: null, dir, isCustom: false, source: "" };
+
+  if (dynSpec.kind === "burn_offset") {
+    const offset = customOffset !== null ? customOffset : (item.default_offset ?? dynSpec.defaultOffset ?? -350);
+    const burn = dayObj && dayObj.v ? Number(dayObj.v.total_kcal) : NaN;
+    if (!isNaN(burn) && burn > 500) {
+      const target = Math.max(1500, Math.round((burn + offset) / 10) * 10);
+      const src = offset < 0 ? `Deficit (${offset})` : (offset > 0 ? `Surplus (+${offset})` : "Maint.");
+      return {
+        value: target, target, offset, dir: "band", kind: "cal_deficit", mode: "auto",
+        isCustom: customOffset !== null, source: src, labelRange: `~${target.toLocaleString()}`
+      };
+    }
+    return { value: null, offset, dir: "lte", kind: "cal_deficit", mode: "auto", isCustom: customOffset !== null, source: "Deficit" };
+  }
+
+  if (dynSpec.kind === "garmin_dyn") {
+    const dVal = dayObj && dayObj.meta && dayObj.meta[dynSpec.dynKey] > 0 ? Number(dayObj.meta[dynSpec.dynKey]) : null;
+    if (dVal !== null) return { value: dVal, dir, isCustom: false, mode: "auto", source: "Garmin" };
+    if (dynSpec.fallback !== null && dynSpec.fallback !== undefined) {
+      return { value: Number(dynSpec.fallback), dir, isCustom: false, mode: "auto", source: "Goal" };
+    }
+  }
+  return { value: null, dir, isCustom: false, mode: "off", source: "" };
 }
 
 export function evaluateItemForDay(item, dayObj, baseStats = null) {

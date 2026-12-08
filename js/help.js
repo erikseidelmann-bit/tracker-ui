@@ -32,8 +32,8 @@ const HELP_SECTIONS = [
     title: "Overview, Goals, Colors & Rest Mode",
     items: [
       {
-        term: "Daily Goals Pill (e.g., 8/13 goals ▾)",
-        body: "Shows how many active goals you hit on the selected day. Tap the pill to see the exact breakdown. Set or customize targets in 🎯 Goals & Layout (top right of Overview). The denominator changes day-to-day because only goals with logged data for that date are counted (e.g., nutrition goals only count on Cronometer-logged days)."
+        term: "Daily Goals Pill & Auto / Manual / Off Modes",
+        body: "Tap the goals pill at the top of Overview to see every target counted today, or edit them in 🎯 Goals & Layout. Each metric can be set to Auto (dynamic: Active Burn follows Readiness Strain, Calories In follows Garmin Burn − 350 kcal deficit with editable offset, Steps & Sleep follow Garmin dynamic targets), Manual (fixed ≥ or ≤ target), or Off (excluded from the Goals pill while keeping drill-down 30D Norm/RDA grading)."
       },
       {
         term: "Rest Mode (🛡️ Protected)",

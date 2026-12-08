@@ -1,5 +1,5 @@
 import {
-  formatShortDate, getMergedDay, getBaselineStats, getEffectiveGoalObj, getCatalogMap
+  formatShortDate, getMergedDay, getBaselineStats, getEffectiveGoalObj, getCatalogMap, registerStrainProvider, isDateProtected
 } from "./state.js";
 
 function shiftDate(dateStr, deltaDays) {
@@ -1335,3 +1335,18 @@ export function renderActivityBottomModules(selDate, rangeDays, loadMode = "auto
 export function renderActivityModules(windowDays, calcDays, selDate, rangeDays, loadMode = "auto") {
   return renderActivityTopModules(windowDays, calcDays, selDate, rangeDays) + renderActivityBottomModules(selDate, rangeDays, loadMode);
 }
+let _inStrainProvider = false;
+registerStrainProvider((dayObj) => {
+  if (_inStrainProvider || !dayObj || !dayObj.date) return null;
+  _inStrainProvider = true;
+  try {
+    const prot = isDateProtected(dayObj.date);
+    const m = evaluateReadinessModel(dayObj, dayObj.date, prot);
+    if (m && m.strain && m.strain.targetLow > 0 && m.strain.targetHigh > 0) {
+      return { low: m.strain.targetLow, high: m.strain.targetHigh, mode: m.mode, score: m.readinessScore };
+    }
+    return null;
+  } finally {
+    _inStrainProvider = false;
+  }
+});
