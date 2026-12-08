@@ -92,6 +92,10 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   protectedDates: [],
   dismissedInsights: [],
   personalGoals: [],
+  archivedTags: [],
+  archivedMetrics: [],
+  pendingTagRenames: [],
+  pendingMetricRenames: [],
   chartPresets: [],
   experiments: [],
   metricsByDate: {},
@@ -192,6 +196,10 @@ export function normalizeConfig() {
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
   if (!Array.isArray(state.pendingDates)) state.pendingDates = [];
   if (!Array.isArray(state.pendingLocationDates)) state.pendingLocationDates = [];
+  state.archivedTags = Array.isArray(state.archivedTags) ? Array.from(new Set(state.archivedTags.map((t) => String(t || '').trim()).filter(Boolean))).sort() : [];
+  state.archivedMetrics = Array.isArray(state.archivedMetrics) ? Array.from(new Set(state.archivedMetrics.map((m) => String(m || '').trim()).filter(Boolean))) : [];
+  if (!Array.isArray(state.pendingTagRenames)) state.pendingTagRenames = [];
+  if (!Array.isArray(state.pendingMetricRenames)) state.pendingMetricRenames = [];
 }
 normalizeConfig();
 
@@ -621,6 +629,139 @@ export async function refreshCloudArtifacts() {
   notify();
 }
 
+
+const CORE_LOCKED_METRICS = new Set(["mood", "energy_level", "water", "coffees", "alcoholic_drinks"]);
+
+function normalizeSlug(raw) {
+  return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function migrateCatalogKey(oldKey, newKey) {
+  if (!oldKey || !newKey || oldKey === newKey) return;
+  if (state.goals && Object.prototype.hasOwnProperty.call(state.goals, oldKey)) {
+    if (!Object.prototype.hasOwnProperty.call(state.goals, newKey)) {
+      state.goals[newKey] = state.goals[oldKey];
+    }
+    delete state.goals[oldKey];
+  }
+  if (state.mainMetrics && Object.prototype.hasOwnProperty.call(state.mainMetrics, oldKey)) {
+    if (!Object.prototype.hasOwnProperty.call(state.mainMetrics, newKey)) {
+      state.mainMetrics[newKey] = state.mainMetrics[oldKey];
+    }
+    delete state.mainMetrics[oldKey];
+  }
+  if (Array.isArray(state.heroMetrics)) {
+    state.heroMetrics = state.heroMetrics.map((k) => (k === oldKey ? newKey : k));
+  }
+  if (Array.isArray(state.chartPresets)) {
+    state.chartPresets.forEach((p) => {
+      if (!p || typeof p !== "object") return;
+      ["keyA", "keyB", "keyC", "tagKey"].forEach((f) => {
+        if (p[f] === oldKey) p[f] = newKey;
+      });
+    });
+  }
+}
+
+export function archiveTag(tag) {
+  if (!tag) return;
+  if (!state.archivedTags.includes(tag)) state.archivedTags.push(tag);
+  state.archivedTags.sort();
+  markConfigPending();
+}
+
+export function unarchiveTag(tag) {
+  if (!tag) return;
+  state.archivedTags = state.archivedTags.filter((t) => t !== tag);
+  if (!state.knownTags.includes(tag)) {
+    state.knownTags.push(tag);
+    state.knownTags.sort();
+  }
+  markConfigPending();
+}
+
+export function renameTag(oldTag, rawNewName) {
+  const newTag = normalizeSlug(rawNewName);
+  if (!oldTag || !newTag || newTag === oldTag) return { ok: false, reason: "invalid" };
+
+  Object.keys(state.tagsByDate || {}).forEach((d) => {
+    const arr = state.tagsByDate[d];
+    if (!Array.isArray(arr) || !arr.includes(oldTag)) return;
+    const next = Array.from(new Set(arr.map((t) => (t === oldTag ? newTag : t)))).sort();
+    state.tagsByDate[d] = next;
+    if (!state.pendingDates.includes(d)) state.pendingDates.push(d);
+  });
+
+  state.knownTags = Array.from(new Set(state.knownTags.filter((t) => t !== oldTag).concat(newTag))).sort();
+  if (state.tagCategories && Object.prototype.hasOwnProperty.call(state.tagCategories, oldTag)) {
+    if (!state.tagCategories[newTag]) state.tagCategories[newTag] = state.tagCategories[oldTag];
+    delete state.tagCategories[oldTag];
+  }
+  state.archivedTags = state.archivedTags.filter((t) => t !== oldTag && t !== newTag);
+  migrateCatalogKey(`tag_${oldTag}`, `tag_${newTag}`);
+
+  state.pendingTagRenames.push({ from: oldTag, to: newTag });
+  state.configPending = true;
+  saveState();
+  notify();
+  return { ok: true, newTag };
+}
+
+export function archiveMetric(metric) {
+  if (!metric) return;
+  if (!state.archivedMetrics.includes(metric)) state.archivedMetrics.push(metric);
+  markConfigPending();
+}
+
+export function unarchiveMetric(metric) {
+  if (!metric) return;
+  state.archivedMetrics = state.archivedMetrics.filter((m) => m !== metric);
+  if (!state.knownMetrics.includes(metric)) state.knownMetrics.push(metric);
+  markConfigPending();
+}
+
+export function renameMetric(oldMetric, rawNewName) {
+  if (CORE_LOCKED_METRICS.has(oldMetric)) return { ok: false, reason: "locked" };
+  const newMetric = normalizeSlug(rawNewName);
+  if (!oldMetric || !newMetric || newMetric === oldMetric) return { ok: false, reason: "invalid" };
+  if (CORE_LOCKED_METRICS.has(newMetric)) return { ok: false, reason: "reserved" };
+
+  Object.keys(state.metricsByDate || {}).forEach((d) => {
+    const dayObj = state.metricsByDate[d];
+    if (!dayObj || !Object.prototype.hasOwnProperty.call(dayObj, oldMetric)) return;
+    if (dayObj[newMetric] === undefined || dayObj[newMetric] === null || dayObj[newMetric] === "") {
+      dayObj[newMetric] = dayObj[oldMetric];
+    }
+    delete dayObj[oldMetric];
+    if (!state.pendingDates.includes(d)) state.pendingDates.push(d);
+  });
+
+  const idx = state.knownMetrics.indexOf(oldMetric);
+  if (idx >= 0) {
+    if (state.knownMetrics.includes(newMetric)) {
+      state.knownMetrics.splice(idx, 1);
+    } else {
+      state.knownMetrics[idx] = newMetric;
+    }
+  } else if (!state.knownMetrics.includes(newMetric)) {
+    state.knownMetrics.push(newMetric);
+  }
+
+  if (state.metricConfig && Object.prototype.hasOwnProperty.call(state.metricConfig, oldMetric)) {
+    if (!state.metricConfig[newMetric]) state.metricConfig[newMetric] = { ...state.metricConfig[oldMetric] };
+    delete state.metricConfig[oldMetric];
+  }
+  state.archivedMetrics = state.archivedMetrics.filter((m) => m !== oldMetric && m !== newMetric);
+  migrateCatalogKey(oldMetric, newMetric);
+  migrateCatalogKey(`manual_${oldMetric}`, `manual_${newMetric}`);
+
+  state.pendingMetricRenames.push({ from: oldMetric, to: newMetric });
+  state.configPending = true;
+  saveState();
+  notify();
+  return { ok: true, newMetric };
+}
+
 export async function syncWithGitHub(onNeedSettings) {
   if (!config.token) { if (onNeedSettings) onNeedSettings(); return false; }
   if (!navigator.onLine) { appView.statusOverride = "Offline — saved locally"; notify(); return false; }
@@ -632,6 +773,7 @@ export async function syncWithGitHub(onNeedSettings) {
     const pendingSet = new Set(state.pendingDates);
 
     const remoteTags = await ghGet(config, "manual_tags.csv");
+    const tagRenames = Array.isArray(state.pendingTagRenames) ? state.pendingTagRenames.slice() : [];
     const mergedTags = {};
     if (remoteTags.content.trim()) {
       remoteTags.content.trim().split(/\r?\n/).slice(1).forEach((line) => {
@@ -639,21 +781,37 @@ export async function syncWithGitHub(onNeedSettings) {
         const [d, tStr = ""] = parseCSVLine(line);
         const list = tStr.split(",").map((s) => s.trim()).filter(Boolean);
         mergedTags[d] = list;
-        list.forEach((t) => { if (!state.knownTags.includes(t)) state.knownTags.push(t); });
       });
     }
     pendingSet.forEach((d) => { if (state.tagsByDate[d]) mergedTags[d] = state.tagsByDate[d]; });
-    if (pendingSet.size > 0) {
+    if (tagRenames.length > 0) {
+      Object.keys(mergedTags).forEach((d) => {
+        let arr = mergedTags[d] || [];
+        tagRenames.forEach(({ from, to }) => {
+          if (arr.includes(from)) arr = arr.map((t) => (t === from ? to : t));
+        });
+        mergedTags[d] = Array.from(new Set(arr)).sort();
+      });
+      const finalTargets = new Set(tagRenames.map((r) => r.to));
+      const dropped = new Set(tagRenames.map((r) => r.from).filter((f) => !finalTargets.has(f)));
+      state.knownTags = state.knownTags.filter((t) => !dropped.has(t));
+    }
+    Object.values(mergedTags).forEach((list) => {
+      list.forEach((t) => { if (!state.knownTags.includes(t)) state.knownTags.push(t); });
+    });
+    if (pendingSet.size > 0 || tagRenames.length > 0) {
       const lines = ["date,tags"];
       Object.keys(mergedTags).sort().forEach((d) => {
         if (mergedTags[d].length) lines.push(`${d},"${mergedTags[d].join(", ")}"`);
       });
-      await ghPut(config, "manual_tags.csv", lines.join("\n") + "\n", remoteTags.sha, "Update manual_tags.csv from mobile");
+      await ghPut(config, "manual_tags.csv", lines.join("\n") + "\n", remoteTags.sha, tagRenames.length ? "Rename/update manual_tags.csv from tracker UI" : "Update manual_tags.csv from mobile");
+      state.pendingTagRenames = [];
     }
     state.tagsByDate = mergedTags;
     state.knownTags.sort();
 
     const remoteMetrics = await ghGet(config, "manual_metrics.csv");
+    const metricRenames = Array.isArray(state.pendingMetricRenames) ? state.pendingMetricRenames.slice() : [];
     const mergedMetrics = {};
     if (remoteMetrics.content.trim()) {
       remoteMetrics.content.trim().split(/\r?\n/).slice(1).forEach((line) => {
@@ -662,11 +820,28 @@ export async function syncWithGitHub(onNeedSettings) {
         if (!d || !m || m === "energy" || m === "overall_mood") return;
         if (!mergedMetrics[d]) mergedMetrics[d] = {};
         mergedMetrics[d][m] = isNaN(Number(v)) ? v : Number(v);
-        if (!state.knownMetrics.includes(m)) state.knownMetrics.push(m);
       });
     }
     pendingSet.forEach((d) => { if (state.metricsByDate[d]) mergedMetrics[d] = state.metricsByDate[d]; });
-    if (pendingSet.size > 0) {
+    if (metricRenames.length > 0) {
+      Object.keys(mergedMetrics).forEach((d) => {
+        const obj = mergedMetrics[d];
+        if (!obj) return;
+        metricRenames.forEach(({ from, to }) => {
+          if (Object.prototype.hasOwnProperty.call(obj, from)) {
+            if (obj[to] === undefined || obj[to] === null || obj[to] === "") obj[to] = obj[from];
+            delete obj[from];
+          }
+        });
+      });
+      const finalTargets = new Set(metricRenames.map((r) => r.to));
+      const dropped = new Set(metricRenames.map((r) => r.from).filter((f) => !finalTargets.has(f)));
+      state.knownMetrics = state.knownMetrics.filter((m) => !dropped.has(m));
+    }
+    Object.values(mergedMetrics).forEach((obj) => {
+      Object.keys(obj || {}).forEach((m) => { if (!state.knownMetrics.includes(m)) state.knownMetrics.push(m); });
+    });
+    if (pendingSet.size > 0 || metricRenames.length > 0) {
       const lines = ["date,metric,value"];
       Object.keys(mergedMetrics).sort().forEach((d) => {
         Object.keys(mergedMetrics[d]).sort().forEach((m) => {
@@ -674,7 +849,8 @@ export async function syncWithGitHub(onNeedSettings) {
           if (v !== "" && v !== undefined && v !== null) lines.push(`${d},${m},${v}`);
         });
       });
-      await ghPut(config, "manual_metrics.csv", lines.join("\n") + "\n", remoteMetrics.sha, "Update manual_metrics.csv from mobile");
+      await ghPut(config, "manual_metrics.csv", lines.join("\n") + "\n", remoteMetrics.sha, metricRenames.length ? "Rename/update manual_metrics.csv from tracker UI" : "Update manual_metrics.csv from mobile");
+      state.pendingMetricRenames = [];
     }
     state.metricsByDate = mergedMetrics;
 
@@ -729,6 +905,9 @@ export async function syncWithGitHub(onNeedSettings) {
         dismissedInsights: state.dismissedInsights,
         personalGoals: (state.personalGoals || []).map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4),
         chartPresets: Array.isArray(state.chartPresets) ? state.chartPresets.slice(0, 12) : [],
+        knownTags: Array.isArray(state.knownTags) ? state.knownTags : [],
+        archivedTags: Array.isArray(state.archivedTags) ? state.archivedTags : [],
+        archivedMetrics: Array.isArray(state.archivedMetrics) ? state.archivedMetrics : [],
         experiments: state.experiments
       }, null, 2) + "\n";
       await ghPut(config, "ui_config.json", payload, remoteUi.sha, "Update ui_config.json from tracker UI");
@@ -739,8 +918,16 @@ export async function syncWithGitHub(onNeedSettings) {
         if (Array.isArray(parsed.categories)) state.categories = parsed.categories;
         if (parsed.tagCategories && typeof parsed.tagCategories === "object") state.tagCategories = parsed.tagCategories;
         if (Array.isArray(parsed.knownMetrics) && parsed.knownMetrics.length) {
-          const extras = state.knownMetrics.filter((m) => !parsed.knownMetrics.includes(m));
+          const inDataM = new Set();
+          Object.values(state.metricsByDate || {}).forEach((o) => Object.keys(o || {}).forEach((k) => inDataM.add(k)));
+          const extras = Array.from(inDataM).filter((m) => !parsed.knownMetrics.includes(m));
           state.knownMetrics = [...parsed.knownMetrics, ...extras];
+        }
+        if (Array.isArray(parsed.knownTags) && parsed.knownTags.length) {
+          const inDataT = new Set();
+          Object.values(state.tagsByDate || {}).forEach((arr) => (arr || []).forEach((t) => inDataT.add(t)));
+          const extrasT = Array.from(inDataT).filter((t) => !parsed.knownTags.includes(t));
+          state.knownTags = Array.from(new Set([...parsed.knownTags, ...extrasT])).sort();
         }
         if (parsed.metricConfig && typeof parsed.metricConfig === "object") {
           state.metricConfig = { ...DEFAULT_METRIC_CONFIG, ...parsed.metricConfig };
@@ -754,6 +941,8 @@ export async function syncWithGitHub(onNeedSettings) {
         if (Array.isArray(parsed.dismissedInsights)) state.dismissedInsights = parsed.dismissedInsights;
         if (Array.isArray(parsed.personalGoals)) state.personalGoals = parsed.personalGoals;
         if (Array.isArray(parsed.chartPresets)) state.chartPresets = parsed.chartPresets;
+        if (Array.isArray(parsed.archivedTags)) state.archivedTags = parsed.archivedTags;
+        if (Array.isArray(parsed.archivedMetrics)) state.archivedMetrics = parsed.archivedMetrics;
       } catch (_) {}
     }
 
