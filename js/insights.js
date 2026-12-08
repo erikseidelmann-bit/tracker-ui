@@ -697,8 +697,7 @@ export function renderInsightsTab() {
       
       hasDash ? renderPixelGridCard() : ""
     ].filter(Boolean).join("");
-  } else if (activeSubTab === "charts") { bindChartLabHandlers(container, renderInsightsTab); }
-  if (activeSubTab === "experiments") {
+  } else if (activeSubTab === "experiments") {
     bodyHtml = renderExperimentsTab(ins, showNewExpForm);
   }
 
@@ -784,6 +783,7 @@ export function renderInsightsTab() {
     if (resetBtn) resetBtn.onclick = () => { fcSliders = {}; renderInsightsTab(); };
   }
 
+  if (activeSubTab === "charts") { bindChartLabHandlers(container, renderInsightsTab); }
   if (activeSubTab === "experiments") {
     bindExperimentHandlers(container, renderInsightsTab, (v) => { showNewExpForm = v; });
   }

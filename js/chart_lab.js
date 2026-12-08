@@ -3,17 +3,49 @@ import {
   getMergedDay, markConfigPending
 } from "./state.js";
 
-let clKeyA = "hrv";
-let clKeyB = "sleep_hours";
-let clKeyC = "";
-let clTagKey = "";
-let clRange = 30;      // 14 | 30 | 90 | 0 (All)
-let clSmooth = "raw";  // "raw" | "avg_7" | "ema_14"
-let clLag = 0;         // -2..3 (days A leads B)
+const CUSTOM_STORAGE_KEY = "chart_lab_custom_v1";
+
+function loadSavedCustom() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CUSTOM_STORAGE_KEY) || "null");
+    if (raw && typeof raw === "object") return raw;
+  } catch (_) {}
+  return { keyA: "hrv", keyB: "sleep_hours", keyC: "", tagKey: "", smooth: "raw", lag: 0, range: 30 };
+}
+
+function saveCustomState(obj) {
+  try {
+    localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(obj));
+  } catch (_) {}
+}
+
+let clCustom = loadSavedCustom();
+let clKeyA = clCustom.keyA || "hrv";
+let clKeyB = clCustom.keyB || "";
+let clKeyC = clCustom.keyC || "";
+let clTagKey = clCustom.tagKey || "";
+let clRange = [14, 30, 90, 0].includes(Number(clCustom.range)) ? Number(clCustom.range) : 30;
+let clSmooth = ["raw", "avg_7", "ema_14"].includes(clCustom.smooth) ? clCustom.smooth : "raw";
+let clLag = Number.isFinite(Number(clCustom.lag)) ? Math.max(-2, Math.min(3, Number(clCustom.lag))) : 0;
 let clPresetId = "";
 let clUserTouched = false;
 let clScrubIdx = null;
 let clLastRender = null;
+
+function syncToCustomMode() {
+  clUserTouched = true;
+  clPresetId = "custom";
+  clCustom = {
+    keyA: clKeyA,
+    keyB: clKeyB,
+    keyC: clKeyC,
+    tagKey: clTagKey,
+    smooth: clSmooth,
+    lag: clLag,
+    range: clRange,
+  };
+  saveCustomState(clCustom);
+}
 
 function getAiGoalPresets(catMap) {
   const raw = state.insightsData && state.insightsData.goal_chart_presets && Array.isArray(state.insightsData.goal_chart_presets.presets)
@@ -39,13 +71,13 @@ function getAiGoalPresets(catMap) {
 
 function getAllPresets(catMap) {
   const aiPresets = getAiGoalPresets(catMap);
-  const custom = Array.isArray(state.chartPresets) ? state.chartPresets : [];
-  return [...aiPresets, ...custom];
+  const saved = Array.isArray(state.chartPresets) ? state.chartPresets : [];
+  return [...aiPresets, ...saved];
 }
 
 function applyPresetObj(p, catMap) {
   if (!p) return;
-  clPresetId = p.id || "";
+  clPresetId = p.id || "custom";
   if (p.keyA && catMap[p.keyA]) clKeyA = p.keyA;
   clKeyB = p.keyB && catMap[p.keyB] ? p.keyB : "";
   clKeyC = p.keyC && catMap[p.keyC] ? p.keyC : "";
@@ -58,8 +90,12 @@ function applyPresetObj(p, catMap) {
 
 function ensureInit(catalog, catMap) {
   const allPresets = getAllPresets(catMap);
-  if (!clUserTouched && allPresets.length && !allPresets.some((p) => p.id === clPresetId)) {
-    applyPresetObj(allPresets[0], catMap);
+  if (!clUserTouched) {
+    if (allPresets.length && !allPresets.some((p) => p.id === clPresetId)) {
+      applyPresetObj(allPresets[0], catMap);
+    } else if (!clPresetId) {
+      clPresetId = "custom";
+    }
   }
   if (catalog.length && !catMap[clKeyA]) {
     clKeyA = (catMap.hrv && "hrv") || catalog[0].key;
@@ -71,8 +107,6 @@ function ensureInit(catalog, catMap) {
 
 export function openInChartLab(keyA, keyB, transform = "lag_0") {
   const catMap = getCatalogMap();
-  clUserTouched = true;
-  clPresetId = "";
   if (keyA && catMap[keyA]) clKeyA = keyA;
   clKeyB = keyB && catMap[keyB] ? keyB : "";
   clKeyC = "";
@@ -89,6 +123,7 @@ export function openInChartLab(keyA, keyB, transform = "lag_0") {
     clLag = 0;
   }
   clScrubIdx = null;
+  syncToCustomMode();
 }
 
 function getDateList(rangeDays) {
@@ -311,7 +346,7 @@ export function renderChartLabCard() {
   const scC = makeScale(numC);
 
   const activeIdx = clScrubIdx !== null ? Math.max(0, Math.min(dates.length - 1, clScrubIdx)) : dates.length - 1;
-  clLastRender = { dates, viewA, viewB, viewC, tagArr, itemA, itemB, itemC, itemTag, xOf };
+  clLastRender = { dates, viewA, viewB, viewC, tagArr, itemA, itemB, itemC, itemTag, xOf, padL, plotW, W };
 
   let chartSvg = `<div class="empty-hint" style="padding:28px 0; text-align:center;">No logged data for ${itemA ? itemA.label : "selected metric"} in this window yet.</div>`;
   if (scA || scB || scC) {
@@ -366,20 +401,38 @@ export function renderChartLabCard() {
     `;
   }
 
-  const presets = getAllPresets(catMap);
-  const activePreset = presets.find((p) => p.id === clPresetId) || null;
-  const presetsHtml = presets.map((p) => `
+  const aiPresets = getAiGoalPresets(catMap);
+  const savedPresets = Array.isArray(state.chartPresets) ? state.chartPresets : [];
+  const allPresets = [...aiPresets, ...savedPresets];
+  const activePreset = allPresets.find((p) => p.id === clPresetId) || null;
+
+  const aiPillsHtml = aiPresets.map((p) => `
     <div class="cl-preset-wrap">
-      <button class="cl-preset-btn ${p.aiGoal ? "cl-preset-ai" : ""} ${clPresetId === p.id ? "active" : ""}" data-cl-preset="${p.id}" title="${p.aiGoal ? "Auto-generated from your Log tab Goals" : "Saved custom preset"}">${p.aiGoal ? "✨ " : ""}${p.name}</button>
-      ${p.aiGoal ? "" : `<button class="cl-preset-del" data-cl-del-preset="${p.id}" title="Delete preset">×</button>`}
+      <button class="cl-preset-btn cl-preset-ai ${clPresetId === p.id ? "active" : ""}" data-cl-preset="${p.id}" title="Auto-generated from your Log tab Goals">✨ ${p.name}</button>
     </div>
   `).join("");
 
-  const aiGoalHint = activePreset && activePreset.aiGoal && (activePreset.goal || activePreset.reason)
-    ? `<div class="cl-goal-note">🎯 <b>${activePreset.goal || activePreset.name}</b>${activePreset.reason ? ` — ${activePreset.reason}` : ""}</div>`
-    : (!getAiGoalPresets(catMap).length
-      ? `<div class="cl-goal-note muted">Set plain-text <b>Goals</b> on the Log tab and sync to auto-generate AI Goal Views here, or tap <b>+ Save View</b> for your own presets.</div>`
-      : "");
+  const customPillHtml = `
+    <div class="cl-preset-wrap">
+      <button class="cl-preset-btn cl-preset-custom ${clPresetId === "custom" ? "active" : ""}" id="clCustomPillBtn" title="Freeform scratchpad — pick any metrics below">🎛️ Custom</button>
+    </div>
+  `;
+
+  const savedPillsHtml = savedPresets.map((p) => `
+    <div class="cl-preset-wrap">
+      <button class="cl-preset-btn ${clPresetId === p.id ? "active" : ""}" data-cl-preset="${p.id}" title="Saved custom preset">${p.name}</button>
+      <button class="cl-preset-del" data-cl-del-preset="${p.id}" title="Delete preset">×</button>
+    </div>
+  `).join("");
+
+  let contextNote = "";
+  if (clPresetId === "custom") {
+    contextNote = `<div class="cl-goal-note muted">🎛️ <b>Custom View</b> — pick any combination of metrics, tags, smoothing, or lag below. Your Custom setup is remembered automatically, or tap <b>+ Save View</b> to pin it as a named pill.</div>`;
+  } else if (activePreset && activePreset.aiGoal && (activePreset.goal || activePreset.reason)) {
+    contextNote = `<div class="cl-goal-note">🎯 <b>${activePreset.goal || activePreset.name}</b>${activePreset.reason ? ` — ${activePreset.reason}` : ""}</div>`;
+  } else if (!aiPresets.length) {
+    contextNote = `<div class="cl-goal-note muted">Set plain-text <b>Goals</b> on the Log tab and sync to auto-generate AI Goal Views here, or use <b>🎛️ Custom</b> to plot anything.</div>`;
+  }
 
   const tagOptions = `<option value="" ${!clTagKey ? "selected" : ""}>Tag overlay: None</option>` +
     catalog.filter((c) => c.is_binary || c.category === "habits").map((c) =>
@@ -404,10 +457,12 @@ export function renderChartLabCard() {
       </div>
 
       <div class="cl-presets-row">
-        ${presetsHtml}
+        ${aiPillsHtml}
+        ${customPillHtml}
+        ${savedPillsHtml}
         <button class="cl-preset-btn cl-save-preset" id="clSavePresetBtn">+ Save View</button>
       </div>
-      ${aiGoalHint}
+      ${contextNote}
 
       <div class="cl-pickers">
         <label class="cl-pick-box cl-a">
@@ -462,18 +517,27 @@ export function bindChartLabHandlers(container, rerender) {
   const selTag = container.querySelector("#clSelTag");
   const selLag = container.querySelector("#clLagSel");
 
-  if (selA) selA.onchange = (e) => { clUserTouched = true; clKeyA = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
-  if (selB) selB.onchange = (e) => { clUserTouched = true; clKeyB = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
-  if (selC) selC.onchange = (e) => { clUserTouched = true; clKeyC = e.target.value; clPresetId = ""; clScrubIdx = null; rerender(); };
-  if (selTag) selTag.onchange = (e) => { clUserTouched = true; clTagKey = e.target.value; clPresetId = ""; rerender(); };
-  if (selLag) selLag.onchange = (e) => { clUserTouched = true; clLag = Number(e.target.value); clPresetId = ""; rerender(); };
+  if (selA) selA.onchange = (e) => { clKeyA = e.target.value; clScrubIdx = null; syncToCustomMode(); rerender(); };
+  if (selB) selB.onchange = (e) => { clKeyB = e.target.value; clScrubIdx = null; syncToCustomMode(); rerender(); };
+  if (selC) selC.onchange = (e) => { clKeyC = e.target.value; clScrubIdx = null; syncToCustomMode(); rerender(); };
+  if (selTag) selTag.onchange = (e) => { clTagKey = e.target.value; syncToCustomMode(); rerender(); };
+  if (selLag) selLag.onchange = (e) => { clLag = Number(e.target.value); syncToCustomMode(); rerender(); };
 
   container.querySelectorAll("[data-cl-range]").forEach((b) => {
-    b.onclick = () => { clUserTouched = true; clRange = Number(b.dataset.clRange); clScrubIdx = null; rerender(); };
+    b.onclick = () => { clRange = Number(b.dataset.clRange); clScrubIdx = null; syncToCustomMode(); rerender(); };
   });
   container.querySelectorAll("[data-cl-smooth]").forEach((b) => {
-    b.onclick = () => { clUserTouched = true; clSmooth = b.dataset.clSmooth; rerender(); };
+    b.onclick = () => { clSmooth = b.dataset.clSmooth; syncToCustomMode(); rerender(); };
   });
+
+  const customBtn = container.querySelector("#clCustomPillBtn");
+  if (customBtn) {
+    customBtn.onclick = () => {
+      clUserTouched = true;
+      applyPresetObj({ ...clCustom, id: "custom" }, catMap);
+      rerender();
+    };
+  }
 
   const presets = getAllPresets(catMap);
   container.querySelectorAll("[data-cl-preset]").forEach((b) => {
@@ -488,7 +552,7 @@ export function bindChartLabHandlers(container, rerender) {
       e.stopPropagation();
       const id = b.dataset.clDelPreset;
       state.chartPresets = (state.chartPresets || []).filter((p) => p.id !== id);
-      if (clPresetId === id) clPresetId = "";
+      if (clPresetId === id) clPresetId = "custom";
       markConfigPending();
       rerender();
     };
@@ -516,6 +580,7 @@ export function bindChartLabHandlers(container, rerender) {
   const slider = container.querySelector("#clScrubSlider");
   const updateScrub = (idx) => {
     clScrubIdx = idx;
+    if (slider) slider.value = String(idx);
     const rd = container.querySelector("#clReadout");
     if (rd) rd.innerHTML = buildReadoutHtml(idx);
     const cur = container.querySelector("#clCursorLine");
@@ -527,5 +592,16 @@ export function bindChartLabHandlers(container, rerender) {
   };
   if (slider) {
     slider.oninput = (e) => updateScrub(Number(e.target.value));
+  }
+  const svg = container.querySelector("#clSvg");
+  if (svg && clLastRender) {
+    svg.onclick = (e) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const svgX = ((e.clientX - rect.left) / rect.width) * clLastRender.W;
+      const frac = Math.max(0, Math.min(1, (svgX - clLastRender.padL) / Math.max(1, clLastRender.plotW)));
+      const idx = Math.round(frac * Math.max(0, clLastRender.dates.length - 1));
+      updateScrub(idx);
+    };
   }
 }
