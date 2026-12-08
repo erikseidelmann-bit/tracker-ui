@@ -184,7 +184,7 @@ export function normalizeConfig() {
 
   if (!Array.isArray(state.protectedDates)) state.protectedDates = [];
   if (!Array.isArray(state.dismissedInsights)) state.dismissedInsights = [];
-  state.personalGoals = Array.isArray(cfg.personalGoals) ? cfg.personalGoals.map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4) : [];
+  state.personalGoals = Array.isArray(state.personalGoals) ? state.personalGoals.map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4) : [];
   if (!Array.isArray(state.experiments)) state.experiments = [];
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
