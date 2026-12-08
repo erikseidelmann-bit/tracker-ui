@@ -2,7 +2,7 @@
 // Priority: 1) User Custom / Garmin Dynamic Goal -> 2) Scale / Clinical RDA -> 3) Personal 30D Normal Band -> 4) Neutral Info
 
 export const AUTO_PROTECT_TAGS = [
-  "traveling_work", "traveling_personal", "transit_day", "sick", "rest_day"
+  "sick", "transit_day", "injured", "rest_day"
 ];
 
 const CLINICAL_TARGETS = {

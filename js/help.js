@@ -37,7 +37,7 @@ const HELP_SECTIONS = [
       },
       {
         term: "Rest Mode (🛡️ Protected)",
-        body: "Protects your streaks on recovery, sick, injury, or travel days. Missing a target on a protected day bridges your streak across that date instead of resetting it to 0. Toggle manually via 🛡️ Rest Mode, or trigger automatically with the tags: traveling_work, traveling_personal, transit_day, sick, injured, or rest_day."
+        body: "Protects your streaks on recovery, sick, injury, or travel days. Missing a target on a protected day bridges your streak across that date instead of resetting it to 0. Toggle manually via 🛡️ Rest Mode, or trigger automatically with the tags: sick, transit_day, injured, or rest_day."
       },
       {
         term: "Color Tiers (Red / Orange / Green / Gold ✦ / Blue)",
