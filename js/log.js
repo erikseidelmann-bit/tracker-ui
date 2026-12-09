@@ -89,8 +89,11 @@ document.addEventListener("click", (e) => {
 function renderSourcesPanel() {
   const toggleBtn = document.getElementById("toggleSourcesBtn");
   const card = document.getElementById("sourcesCard");
-  toggleBtn.textContent = showingSources ? "▴ Hide" : "▾ Show";
+  const statusDataPeek = state.syncStatus && state.syncStatus.sources;
+  const hasAnyError = statusDataPeek && Object.values(statusDataPeek).some((s) => s && s.status === "error");
+  toggleBtn.textContent = (hasAnyError ? "⚠ " : "") + (showingSources ? "▴ Hide" : "▾ Show");
   toggleBtn.classList.toggle("active", showingSources);
+  toggleBtn.classList.toggle("has-error", Boolean(hasAnyError));
   card.classList.toggle("hidden", !showingSources);
 
   const listEl = document.getElementById("sourcesList");
@@ -106,10 +109,11 @@ function renderSourcesPanel() {
     if (!s) return;
     const ts = s.last_checked || s.last_updated;
     const row = document.createElement("div");
-    row.className = "source-row";
+    const isErr = s.status === "error";
+    row.className = "source-row" + (isErr ? " source-error" : "");
     row.innerHTML = `
       <div>
-        <div class="source-name">${s.label}</div>
+        <div class="source-name">${s.label}${isErr ? ` <span class="sync-err-badge">⚠ Failed</span>` : ""}</div>
         <div class="source-sub">${s.mode}${s.days ? ` · ${s.days}d` : ""}</div>
       </div>
       <div class="source-right" title="${ts ? new Date(ts).toLocaleString() : "Never"}">

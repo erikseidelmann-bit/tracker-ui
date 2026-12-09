@@ -1275,3 +1275,21 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .hero-rings.hero-cnt-2 { grid-template-columns: repeat(2, 1fr); }
 .hero-rings.hero-cnt-3 { grid-template-columns: repeat(3, 1fr); }
 .hero-rings.hero-cnt-5, .hero-rings.hero-cnt-6 { grid-template-columns: repeat(3, 1fr); }
+
+/* Sync failure indicators */
+.sync-err-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  border-radius: 999px;
+  vertical-align: middle;
+}
+#toggleSourcesBtn.has-error {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.6);
+}
