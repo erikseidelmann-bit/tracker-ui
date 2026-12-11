@@ -326,6 +326,43 @@ function renderDailyNudgeCard(selDate) {
   `;
 }
 
+
+function renderYesterdayRecapCard(selDate) {
+  const ins = state.insightsData || {};
+  const rec = ins.yesterday_recap;
+  if (!rec || ((!rec.did_well || !rec.did_well.length) && (!rec.didnt_do_well || !rec.didnt_do_well.length))) return "";
+  const todayStr = localDateStr(0);
+  if (selDate !== todayStr && selDate !== rec.as_of_date && selDate !== rec.recap_date) return "";
+  const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const isAI = rec.source === "ai";
+  const ts = rec.generated_at || ins.generated_at;
+  const model = isAI ? (rec.model || "") : "";
+  const tierCls = isAI
+    ? (rec.model_tier_ok === false ? "ai-tier-sub" : (rec.model_tier_ok === true ? "ai-tier-ok" : ""))
+    : "";
+  const metaTxt = ts
+    ? `Updated ${formatRelativeTime(ts)}${model ? ` · ${model}` : ""}`
+    : model;
+  const wellItems = (rec.did_well || []).map((b) => `<li>${esc(b)}</li>`).join("");
+  const missItems = (rec.didnt_do_well || []).map((b) => `<li>${esc(b)}</li>`).join("");
+  const dateLbl = rec.recap_date ? formatShortDate(rec.recap_date) : "Yesterday";
+  return `
+    <div class="nudge-card yday-card">
+      <div class="nudge-head">
+        <div class="nudge-title"><span>🗓️</span><span>Yesterday Recap · ${esc(dateLbl)}</span></div>
+        <span class="nudge-badge ${isAI ? "ai" : ""}">${isAI ? "✨ Recap" : "📊 Recap"}</span>
+      </div>
+      ${rec.headline ? `<div class="yday-headline">${esc(rec.headline)}</div>` : ""}
+      <div class="yday-cols">
+        ${wellItems ? `<div class="yday-col well"><div class="yday-col-hdr">✓ Did Well</div><ul>${wellItems}</ul></div>` : ""}
+        ${missItems ? `<div class="yday-col miss"><div class="yday-col-hdr">✕ Didn't Do Well</div><ul>${missItems}</ul></div>` : ""}
+      </div>
+      ${rec.takeaway ? `<div class="yday-takeaway">${esc(rec.takeaway)}</div>` : ""}
+      ${metaTxt ? `<div class="nudge-meta ${tierCls}">${metaTxt}</div>` : ""}
+    </div>
+  `;
+}
+
 function renderSummaryView(container, day, selDate) {
   const catalog = getCatalog();
   const catMap = getCatalogMap();
@@ -455,6 +492,7 @@ function renderSummaryView(container, day, selDate) {
     </div>
     ${renderGoalBreakdownDrawer(dailyScore)}
     ${renderDailyNudgeCard(selDate)}
+    ${renderYesterdayRecapCard(selDate)}
     ${renderReadinessCard(day, selDate, protInfo, briefExpanded)}
     ${heroHtml ? `<div class="hero-rings hero-cnt-${getHeroMetrics().length}">${heroHtml}</div>` : ""}
     <div class="tier-legend">
