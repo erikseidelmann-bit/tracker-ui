@@ -1,3 +1,4 @@
+import { openAskDataDrawer, initAskData } from "./chat.js";
 import { renderChartLabCard, bindChartLabHandlers, openInChartLab } from "./chart_lab.js";
 import {
   state, appView, localDateStr, formatShortDate, formatRelativeTime,
@@ -11,6 +12,7 @@ import {
   renderExperimentsTab, bindExperimentHandlers
 } from "./insights_deep.js";
 
+initAskData();
 let activeSubTab = "overview";  // "overview" | "deep" | "ml" | "experiments"
 let briefRange = "7d";          // "1d" | "7d" | "30d" | "90d"
 let corrTab = "active";
@@ -138,15 +140,26 @@ function renderSmartTipsCard(ins) {
   const block = ins && ins.smart_tips;
   const tips = (block && Array.isArray(block.tips) ? block.tips : []).filter((t) => t && t.title && !isInsightDismissed(t.id));
   if (!tips.length) return "";
-  const rows = tips.map((t) => `
-    <div class="smart-tip-item">
-      <div class="smart-tip-body">
-        <div class="smart-tip-title">${t.title}</div>
-        <div class="smart-tip-reason">${t.reason}</div>
+  const escAttr = (v) => String(v || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const rows = tips.map((t) => {
+    const aType = t.action_type || "open_log";
+    const aTarget = t.action_target || "";
+    const aLabel = t.action_label || (aType === "add_metric" ? "Add Metric →" : (aType === "add_tag" ? "Add Tag →" : (aType === "ask_data" ? "Ask Data →" : "Open Log →")));
+    const askPrompt = `Tell me more about this tracking suggestion based on my recent data: ${t.title}. (${t.reason})`;
+    return `
+      <div class="smart-tip-item">
+        <div class="smart-tip-body">
+          <div class="smart-tip-title">${t.title}</div>
+          <div class="smart-tip-reason">${t.reason}</div>
+          <div class="smart-tip-actions">
+            <button type="button" class="mini-btn smart-tip-cta" data-tip-action="${escAttr(aType)}" data-tip-target="${escAttr(aTarget)}" data-tip-ask="${escAttr(askPrompt)}">${aLabel}</button>
+            ${aType !== "ask_data" ? `<button type="button" class="mini-btn" data-tip-discuss="${escAttr(askPrompt)}">💬 Discuss</button>` : ""}
+          </div>
+        </div>
+        <button class="dismiss-x" data-dismiss-id="${t.id}" data-dismiss-title="${escAttr(t.title)}" data-dismiss-detail="Smart tracking tip" title="Dismiss tip">×</button>
       </div>
-      <button class="dismiss-x" data-dismiss-id="${t.id}" data-dismiss-title="${String(t.title).replace(/"/g, "&quot;")}" data-dismiss-detail="Smart tracking tip" title="Dismiss tip">×</button>
-    </div>
-  `).join("");
+    `;
+  }).join("");
   return `
     <div class="smart-tips-card">
       <div class="smart-tips-head">
@@ -649,6 +662,7 @@ export function renderInsightsTab() {
       <button class="ins-sub-btn ${activeSubTab === "charts" ? "active" : ""}" data-ins-tab="charts">Chart Lab</button>
       <button class="ins-sub-btn ${activeSubTab === "ml" ? "active" : ""}" data-ins-tab="ml">ML</button>
       <button class="ins-sub-btn ${activeSubTab === "experiments" ? "active" : ""}" data-ins-tab="experiments">Lab</button>
+      <button type="button" class="mini-btn ask-data-btn" id="openAskDataBtn">💬 Ask</button>
     </div>
   `;
 
@@ -803,5 +817,47 @@ export function renderInsightsTab() {
   if (pxSel) pxSel.onchange = (e) => { pixelMetric = e.target.value; renderInsightsTab(); };
   container.querySelectorAll("[data-px-jump]").forEach((el) => {
     el.onclick = () => { appView.activeTab = "overview"; setCurrentDate(el.dataset.pxJump); };
+  });
+}
+if (!window.__askDataDelegated) {
+  window.__askDataDelegated = true;
+  document.addEventListener("click", (e) => {
+    const t = e.target && e.target.closest ? e.target : null;
+    if (!t) return;
+    if (t.closest("#openAskDataBtn")) {
+      openAskDataDrawer();
+      return;
+    }
+    const discussBtn = t.closest("[data-tip-discuss]");
+    if (discussBtn) {
+      openAskDataDrawer(discussBtn.dataset.tipDiscuss || "");
+      return;
+    }
+    const ctaBtn = t.closest("[data-tip-action]");
+    if (ctaBtn) {
+      const act = ctaBtn.dataset.tipAction || "open_log";
+      const target = ctaBtn.dataset.tipTarget || "";
+      if (act === "ask_data") {
+        openAskDataDrawer(ctaBtn.dataset.tipAsk || "");
+        return;
+      }
+      setCurrentDate(localDateStr(0));
+      const logNav = document.querySelector('[data-tab="log"], .nav-btn[data-view="log"], #navLog');
+      if (logNav) logNav.click();
+      setTimeout(() => {
+        if (act === "add_metric") {
+          const b = document.getElementById("toggleAddMetricBtn") || document.getElementById("addMetricToggle");
+          if (b && !b.classList.contains("active")) b.click();
+          const inp = document.getElementById("newMetricName");
+          if (inp && target) { inp.value = target; inp.dispatchEvent(new Event("input")); inp.focus(); }
+        } else if (act === "add_tag") {
+          const b = document.getElementById("toggleAddTagBtn") || document.getElementById("addTagToggle");
+          if (b && !b.classList.contains("active")) b.click();
+          const inp = document.getElementById("newTagName");
+          if (inp && target) { inp.value = target; inp.focus(); }
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }, 90);
+    }
   });
 }

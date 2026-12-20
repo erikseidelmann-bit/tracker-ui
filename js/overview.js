@@ -363,6 +363,58 @@ function renderYesterdayRecapCard(selDate) {
   `;
 }
 
+function ovShiftDateStr(dateStr, deltaDays) {
+  const [y, m, d] = String(dateStr).split("-").map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+function renderPhysioDriftStrip(selDate) {
+  // Subtle 1-line strip shown ONLY when 3+ overnight vitals drift negatively across the last 3 days
+  const checks = [
+    { key: "hrv", label: "HRV", dir: "gte", unit: "ms", pctMode: true, minAbs: 2.5 },
+    { key: "rhr", label: "RHR", dir: "lte", unit: "bpm", pctMode: false, minAbs: 1.5 },
+    { key: "sleep_stress", label: "Sleep Stress", dir: "lte", unit: "", pctMode: true, minAbs: 2.0 },
+    { key: "resp_rate", label: "Resp", dir: "lte", unit: "rpm", pctMode: false, minAbs: 0.4 },
+    { key: "spo2", label: "SpO2", dir: "gte", unit: "%", pctMode: false, minAbs: 0.6 },
+  ];
+  const recentDates = [ovShiftDateStr(selDate, -2), ovShiftDateStr(selDate, -1), selDate];
+  const recentDays = recentDates.map((d) => getMergedDay(d));
+  const drifted = [];
+
+  for (const c of checks) {
+    const base = getBaselineStats(c.key, selDate, 30);
+    if (!base || base.mean === null || base.mean === undefined || base.n < 7) continue;
+    const vals = recentDays.map((d) => d && d.v ? d.v[c.key] : null).filter((x) => x !== null && x !== undefined).map(Number);
+    if (vals.length < 2) continue;
+    const mean3 = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const diff = mean3 - base.mean;
+    const sd = base.std && base.std > 0.01 ? base.std : Math.max(Math.abs(base.mean) * 0.06, 0.5);
+    const badDiff = c.dir === "gte" ? -diff : diff;
+    const z = badDiff / sd;
+    if (z >= 0.65 && badDiff >= c.minAbs) {
+      let tagTxt;
+      if (c.pctMode && Math.abs(base.mean) > 0.1) {
+        const pct = Math.round((diff / base.mean) * 100);
+        tagTxt = `${c.label} ${pct >= 0 ? "+" : ""}${pct}%`;
+      } else {
+        const rd = Math.round(diff * 10) / 10;
+        tagTxt = `${c.label} ${rd >= 0 ? "+" : ""}${rd}${c.unit ? " " + c.unit : ""}`;
+      }
+      drifted.push(tagTxt);
+    }
+  }
+
+  if (drifted.length < 3) return "";
+  return `
+    <div class="drift-strip" data-drill="vitals" title="3-day rolling average vs. your 30-day baseline — tap to open Recovery & Vitals">
+      <span class="drift-strip-ico">📉</span>
+      <span class="drift-strip-txt"><b>3-Day Vital Drift:</b> ${drifted.join(" · ")}</span>
+      <span class="drift-strip-chev">›</span>
+    </div>
+  `;
+}
+
 function renderSummaryView(container, day, selDate) {
   const catalog = getCatalog();
   const catMap = getCatalogMap();
@@ -493,6 +545,7 @@ function renderSummaryView(container, day, selDate) {
     ${renderGoalBreakdownDrawer(dailyScore)}
     ${renderDailyNudgeCard(selDate)}
     ${renderYesterdayRecapCard(selDate)}
+    ${renderPhysioDriftStrip(selDate)}
     ${renderReadinessCard(day, selDate, protInfo, briefExpanded)}
     ${heroHtml ? `<div class="hero-rings hero-cnt-${getHeroMetrics().length}">${heroHtml}</div>` : ""}
     <div class="tier-legend">
@@ -849,6 +902,52 @@ function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omitt
   const avgText = avg !== null
     ? (item.is_binary ? `${Math.round(avg * 100)}% of days` : `Avg: ${fmtVal(avg, item.unit)}`)
     : "No data in range";
+
+  // Period-over-Period delta vs. immediately preceding rangeDays block (7D / 30D / 90D)
+  let popDeltaHtml = "";
+  if (avg !== null && rangeDays >= 7 && calcDays.length) {
+    const prevEnd = ovShiftDateStr(calcDays[0].date, -1);
+    const prevDays = getDateWindow(prevEnd, rangeDays).map((w) => getMergedDay(w.date));
+    const prevVals = prevDays
+      .map((d) => d && d.v ? d.v[item.key] : null)
+      .filter((v) => v !== null && v !== undefined)
+      .map(Number);
+    const minReq = Math.max(2, Math.ceil(rangeDays * 0.35));
+    if (calcVals.length >= minReq && prevVals.length >= minReq) {
+      const prevAvg = prevVals.reduce((a, b) => a + b, 0) / prevVals.length;
+      const diff = avg - prevAvg;
+      let label = "";
+      let isMeaningful = false;
+      if (item.is_binary) {
+        const pts = Math.round(diff * 100);
+        if (Math.abs(pts) >= 5) {
+          label = `${pts > 0 ? "+" : ""}${pts} pts`;
+          isMeaningful = true;
+        }
+      } else if (item.is_scale || Math.abs(prevAvg) < 0.25) {
+        const rd = Math.round(diff * 10) / 10;
+        if (Math.abs(rd) >= 0.2) {
+          label = `${rd > 0 ? "+" : ""}${rd}`;
+          isMeaningful = true;
+        }
+      } else {
+        const pct = Math.round((diff / Math.abs(prevAvg)) * 100);
+        if (Math.abs(pct) >= 3 && Math.abs(pct) <= 400) {
+          label = `${pct > 0 ? "+" : ""}${pct}%`;
+          isMeaningful = true;
+        }
+      }
+      if (isMeaningful) {
+        const neutralKeys = new Set(["temp_max_c", "temp_min_c", "temp_mean_c", "daylight_hours", "precip_mm", "rain_mm", "calories_in", "carbs_g", "fat_g", "manual_weight", "weight", "weight_trend"]);
+        let cls = "flat";
+        if (!neutralKeys.has(item.key)) {
+          const good = refDir === "lte" ? diff < 0 : diff > 0;
+          cls = good ? "up" : "down";
+        }
+        popDeltaHtml = ` <span class="pop-delta ${cls}" title="Change vs. prior ${rangeDays}D avg (${fmtVal(prevAvg, item.unit, item.is_binary)})">(${label} vs prior ${rangeDays}D)</span>`;
+      }
+    }
+  }
   const targetText = refTarget !== null
     ? ` · ${refSource ? refSource + " " : ""}${refDir === "lte" ? "≤" : "≥"} ${fmtVal(refTarget, item.unit)}`
     : (selEval.source === "30D Norm" ? " · vs 30D Norm" : "");
@@ -860,6 +959,7 @@ function buildMetricVisual(item, windowDays, calcDays, selDate, rangeDays, omitt
     refDir,
     refSource,
     avgText,
+    popDeltaHtml,
     targetText,
     selEval,
     avgEval,
@@ -963,7 +1063,7 @@ function renderDrillDownView(container, catKey, selDate) {
           <div class="chart-top">
             <div>
               <div class="chart-title">${item.label}${b.deltaHtml}</div>
-              <div class="chart-meta">Selected: ${b.selValText} · ${b.avgText}${b.targetText}</div>
+              <div class="chart-meta">Selected: ${b.selValText} · ${b.avgText}${b.popDeltaHtml || ""}${b.targetText}</div>
             </div>
             <button class="mini-btn" data-edit-metric="${item.key}" title="Edit goal or Main pin">🎯</button>
           </div>
@@ -1006,7 +1106,7 @@ function renderDrillDownView(container, catKey, selDate) {
       const rowTier = item.is_binary ? (Number(b.selVal) >= 1 ? "green" : "yellow") : activeEval.tier;
       const subText = chartRange === 1
         ? `${b.targetText ? b.targetText.replace(/^ · /, "") : (item.is_binary ? "Habit" : "Daily value")}${b.deltaHtml ? ` ${b.deltaHtml}` : ""}`
-        : `${chartRange}D ${b.avgText}${b.targetText}`;
+        : `${chartRange}D ${b.avgText}${b.popDeltaHtml || ""}${b.targetText}`;
       const statusBadge = item.is_binary
         ? binaryBadgeHtml(b.selVal, false)
         : `<span class="health-dot tier-${rowTier}" title="${activeEval.source || "Status"}: ${rowTier}"></span>`;
