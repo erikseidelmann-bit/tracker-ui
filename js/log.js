@@ -86,6 +86,84 @@ document.addEventListener("click", (e) => {
   }
 });
 
+
+function fmtTelemetryDur(sec) {
+  if (sec === null || sec === undefined || isNaN(Number(sec))) return "";
+  const s = Math.max(0, Math.round(Number(sec)));
+  if (s < 60) return `${s}s`;
+  return `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
+function renderTelemetryBlock(history) {
+  if (!Array.isArray(history) || !history.length) return "";
+  const wfLabel = {
+    morning_sleep: "Morning Sync",
+    daily_sync: "Daily Sync",
+    rebuild_master: "Rebuild",
+    manual: "Manual",
+  };
+  const evLabel = {
+    schedule: "Auto",
+    workflow_dispatch: "Forced",
+    push: "Log Push",
+    manual: "Manual",
+  };
+  const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const latest = history[0];
+  const latestHasFail = Array.isArray(latest.failed) && latest.failed.length > 0;
+  const latestHasWarn = (Array.isArray(latest.ai_errors) && latest.ai_errors.length > 0) || latest.ai_tier_ok === false;
+  const sumDotCls = latestHasFail ? "err" : (latestHasWarn ? "warn" : "ok");
+  const sumDur = fmtTelemetryDur(latest.duration_sec);
+  const sumNote = latestHasFail
+    ? `Failed: ${latest.failed.join(", ")}`
+    : (latestHasWarn ? `${latest.ai_calls || 0} AI · retries` : `${latest.ai_calls || 0} AI`);
+
+  const rowsHtml = history.map((r) => {
+    const hasFail = Array.isArray(r.failed) && r.failed.length > 0;
+    const errs = Array.isArray(r.ai_errors) ? r.ai_errors : [];
+    const hasWarn = errs.length > 0 || r.ai_tier_ok === false;
+    const dotCls = hasFail ? "err" : (hasWarn ? "warn" : "ok");
+    const wf = wfLabel[r.workflow] || r.workflow || "Sync";
+    const ev = evLabel[r.event] || r.event || "";
+    const dur = fmtTelemetryDur(r.duration_sec);
+    const models = Array.isArray(r.ai_models) && r.ai_models.length ? r.ai_models.join(", ") : "";
+    const aiLine = r.ai_calls > 0
+      ? `${r.ai_calls} AI${models ? ` · ${models}` : ""}${r.ai_tier_ok === false ? " (fallback)" : ""}`
+      : "No AI calls";
+    const badges = [
+      ...(hasFail ? [`<span class="tel-pill err">✕ ${esc(r.failed.join(", "))}</span>`] : []),
+      ...errs.slice(0, 3).map((e) => `<span class="tel-pill warn">⚠ ${esc(e)}</span>`),
+    ].join("");
+    return `
+      <div class="tel-row">
+        <div class="tel-left">
+          <div class="tel-head">
+            <span class="tel-dot ${dotCls}"></span>
+            <span class="tel-wf">${esc(wf)}</span>
+            ${ev ? `<span class="tel-ev">${esc(ev)}</span>` : ""}
+          </div>
+          <div class="tel-sub">${esc(aiLine)}</div>
+          ${badges ? `<div class="tel-pills">${badges}</div>` : ""}
+        </div>
+        <div class="tel-right" title="${r.at ? new Date(r.at).toLocaleString() : ""}">
+          <div class="tel-time">${formatRelativeTime(r.at)}</div>
+          ${dur ? `<div class="tel-dur">${dur}</div>` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <details class="telemetry-details">
+      <summary class="telemetry-summary">
+        <span class="tel-sum-left"><span class="tel-dot ${sumDotCls}"></span>Sync & AI Telemetry (${history.length})</span>
+        <span class="tel-sum-right">${formatRelativeTime(latest.at)}${sumDur ? ` · ${sumDur}` : ""} · ${esc(sumNote)}</span>
+      </summary>
+      <div class="telemetry-list">${rowsHtml}</div>
+    </details>
+  `;
+}
+
 function renderSourcesPanel() {
   const toggleBtn = document.getElementById("toggleSourcesBtn");
   const card = document.getElementById("sourcesCard");
@@ -123,6 +201,9 @@ function renderSourcesPanel() {
     `;
     listEl.appendChild(row);
   });
+  const hist = state.syncStatus && state.syncStatus.run_history;
+  const telHtml = renderTelemetryBlock(hist);
+  if (telHtml) listEl.insertAdjacentHTML("beforeend", telHtml);
 }
 
 export function openSourcesDrawer() {

@@ -1308,3 +1308,63 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .yday-col li { margin-bottom: 4px; }
 .yday-col li:last-child { margin-bottom: 0; }
 .yday-takeaway { margin-top: 8px; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+
+/* Sync & AI Telemetry Log inside Data Sources */
+.telemetry-details {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+.telemetry-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted, #94a3b8);
+  padding: 4px 2px;
+}
+.telemetry-summary::-webkit-details-marker { display: none; }
+.tel-sum-left { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text, #e2e8f0); }
+.tel-sum-right { font-size: 11px; color: var(--muted, #94a3b8); text-align: right; }
+.telemetry-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.tel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+}
+.tel-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.tel-ev {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+.tel-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.tel-dot.ok { background: #22c55e; }
+.tel-dot.warn { background: #f59e0b; }
+.tel-dot.err { background: #ef4444; }
+.tel-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.tel-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tel-pill { font-size: 10px; padding: 1px 6px; border-radius: 999px; }
+.tel-pill.warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
+.tel-pill.err { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+.tel-right { text-align: right; flex-shrink: 0; }
+.tel-time { font-size: 11px; color: #cbd5e1; }
+.tel-dur { font-size: 10.5px; color: #94a3b8; }
