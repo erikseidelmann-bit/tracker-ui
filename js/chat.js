@@ -1,4 +1,4 @@
-import { state, localDateStr, getMergedDay } from "./state.js";
+import { state, localDateStr, getMergedDay, getTargetEventsList, getUpcomingTravelList } from "./state.js";
 import { getGeminiApiKey, setGeminiApiKey, callGeminiDirect } from "./gemini_client.js";
 import { shiftDateStr, escapeHtml, renderMarkdownLite } from "./utils.js";
 
@@ -168,6 +168,8 @@ function buildCompactDataContext() {
   return {
     as_of_local_date: today,
     personal_goals: goals,
+    target_events: getTargetEventsList(),
+    upcoming_travel: getUpcomingTravelList(),
     numeric_targets: state.goals || {},
     core_verdict: ins.core_verdict || null,
     ai_dossier: ins.ai_dossier || null,

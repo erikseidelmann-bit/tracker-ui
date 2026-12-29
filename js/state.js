@@ -207,7 +207,8 @@ export function normalizeConfig() {
         const name = String(t.name || "").trim().slice(0, 60);
         const date = String(t.date || "").trim().slice(0, 10);
         const id = String(t.id || `ev_${date}_${i}`).trim().slice(0, 40);
-        return { id, name, date };
+        const note = String(t.note || "").trim().slice(0, 140);
+        return note ? { id, name, date, note } : { id, name, date };
       })
       .filter((t) => {
         if (!t.name || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return false;
@@ -225,7 +226,8 @@ export function normalizeConfig() {
     const tName = String(state.targetTrip.name || "").trim().slice(0, 60);
     const tDate = String(state.targetTrip.date || "").trim().slice(0, 10);
     if (tName && /^\d{4}-\d{2}-\d{2}$/.test(tDate)) {
-      state.targetEvents = [{ id: `ev_${tDate}_0`, name: tName, date: tDate }];
+      const tNote = String(state.targetTrip.note || "").trim().slice(0, 140);
+      state.targetEvents = [tNote ? { id: `ev_${tDate}_0`, name: tName, date: tDate, note: tNote } : { id: `ev_${tDate}_0`, name: tName, date: tDate }];
     }
   }
   state.targetTrip = state.targetEvents[0] || null;
@@ -237,7 +239,9 @@ export function normalizeConfig() {
         const end_date = String(t.end_date || "").trim().slice(0, 10);
         const label = String(t.label || "Travel").trim().slice(0, 48) || "Travel";
         const id = String(t.id || `trv_${start_date}_${i}`).trim().slice(0, 40);
-        return { id, label, start_date, end_date };
+        const kind = String(t.kind || "").trim().toLowerCase() === "active" ? "active" : "limited";
+        const note = String(t.note || "").trim().slice(0, 140);
+        return note ? { id, label, start_date, end_date, kind, note } : { id, label, start_date, end_date, kind };
       })
       .filter((t) => /^\d{4}-\d{2}-\d{2}$/.test(t.start_date) && /^\d{4}-\d{2}-\d{2}$/.test(t.end_date) && t.end_date >= t.start_date)
       .sort((a, b) => a.start_date.localeCompare(b.start_date))
@@ -320,6 +324,7 @@ export function getTargetEventsList(list = state.targetEvents) {
       id: String(trip.id || `ev_${dateStr}_${i}`),
       name,
       date: dateStr,
+      note: String(trip.note || "").trim().slice(0, 140),
       daysOut,
       weeksOut: Math.round((Math.max(0, daysOut) / 7) * 10) / 10,
       status,
@@ -363,6 +368,8 @@ export function getUpcomingTravelList(list = state.upcomingTravel) {
       label: String(t.label || "Travel").trim().slice(0, 48) || "Travel",
       start_date: s,
       end_date: e,
+      kind: String(t.kind || "").trim().toLowerCase() === "active" ? "active" : "limited",
+      note: String(t.note || "").trim().slice(0, 140),
       durationDays: Math.round((eUtc - sUtc) / 86400000) + 1,
       daysUntilStart,
       daysUntilEnd,

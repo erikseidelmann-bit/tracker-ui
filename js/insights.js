@@ -257,11 +257,16 @@ function renderExercisePlannerCard(ins) {
     ...shownEvs.map((trip) => `<div class="trip-preview-pill" style="margin-bottom:6px;">
         <span>🏔️ <b>${String(trip.name || "").replace(/</g, "&lt;")}</b> · ${trip.statusLabel}</span>
         <span class="source-sub">${formatShortDate(trip.date)} · AI-adaptive taper</span>
+        ${trip.note ? `<span class="trip-note-sub">${String(trip.note).replace(/</g, "&lt;")}</span>` : ""}
       </div>`),
-    ...nearTrv.map((t) => `<div class="travel-preview-pill" style="margin-bottom:6px;">
-        <span>✈️ <b>${String(t.label || "Travel").replace(/</g, "&lt;")}</b> · ${formatShortDate(t.start_date)}–${formatShortDate(t.end_date)}</span>
-        <span class="travel-chip">Limited food/exercise</span>
-      </div>`),
+    ...nearTrv.map((t) => {
+      const isAct = t.kind === "active";
+      return `<div class="travel-preview-pill" style="margin-bottom:6px;">
+        <span>${isAct ? "🎿" : "✈️"} <b>${String(t.label || "Travel").replace(/</g, "&lt;")}</b> · ${formatShortDate(t.start_date)}–${formatShortDate(t.end_date)}</span>
+        <span class="travel-chip ${isAct ? "active-trip" : ""}">${isAct ? "Active / Ski" : "Limited food/exercise"}</span>
+        ${t.note ? `<span class="trip-note-sub">${String(t.note).replace(/</g, "&lt;")}</span>` : ""}
+      </div>`;
+    }),
   ].filter(Boolean).join("");
 
   const rows = pl.days.map((d) => {

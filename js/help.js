@@ -198,7 +198,7 @@ const HELP_SECTIONS = [
       },
       {
         term: "Upcoming Big Events & Travel Dates",
-        body: "Set an optional target event/big day and upcoming travel date ranges under Log → Goals. There is no fixed taper length — the AI decides build vs. taper timing dynamically from your live fitness, PMC Form, HRV, and sleep bank. Travel dates flag windows where healthy food and exercise access are greatly reduced so the AI Coach, 7-Day Weather Planner, and Morning Push adapt realistically."
+        body: "Add multiple target events/big days (with optional notes for baseline/priority) and upcoming travel date ranges under Log → Goals. There is no fixed taper length — the AI decides build vs. taper timing dynamically from your live fitness, PMC Form, HRV, and sleep bank. Toggle each travel block between Limited (reduced healthy food & exercise) and Active / Ski (high daily physical volume with travel food/jet lag) so every AI surface — Morning Mastermind, 7-Day Planner, 90D Quarterly Report, Coach, Ask Your Data, and Morning Push — shares the exact same calendar."
       },
       {
         term: "Morning Push Digest (ntfy.sh)",

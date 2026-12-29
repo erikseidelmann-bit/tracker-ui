@@ -98,33 +98,47 @@ function renderPersonalGoalsSection() {
         <div class="travel-row">
           <div class="travel-row-info">
             <b>${esc(ev.name)}</b>
-            <span class="source-sub">${formatShortDate(ev.date)}</span>
+            <span class="source-sub">${formatShortDate(ev.date)}${ev.note ? ` · ${esc(ev.note)}` : ""}</span>
           </div>
           <button type="button" class="mini-btn danger" data-del-event="${i}" title="Remove event">✕</button>
         </div>
       `).join("");
-      const trvRows = draftTravel.map((tr, i) => `
+      const trvRows = draftTravel.map((tr, i) => {
+        const isAct = tr.kind === "active";
+        return `
         <div class="travel-row">
           <div class="travel-row-info">
-            <b>${esc(tr.label || "Travel")}</b>
-            <span class="source-sub">${formatShortDate(tr.start_date)} – ${formatShortDate(tr.end_date)}</span>
+            <b>${isAct ? "🎿" : "✈️"} ${esc(tr.label || "Travel")}</b>
+            <span class="source-sub">${formatShortDate(tr.start_date)} – ${formatShortDate(tr.end_date)}${tr.note ? ` · ${esc(tr.note)}` : ""}</span>
           </div>
-          <button type="button" class="mini-btn danger" data-del-travel="${i}" title="Remove travel dates">✕</button>
+          <div style="display:flex; gap:5px; align-items:center;">
+            <button type="button" class="mini-btn travel-kind-btn ${isAct ? "is-active" : ""}" data-toggle-travel-kind="${i}" title="Toggle Limited vs Active / Ski trip">${isAct ? "Active / Ski" : "Limited"}</button>
+            <button type="button" class="mini-btn danger" data-del-travel="${i}" title="Remove travel dates">✕</button>
+          </div>
         </div>
-      `).join("");
+      `;
+      }).join("");
       tripEditorEl.innerHTML = `
         <div class="trip-form-hdr">🏔️ Upcoming Big Days / Events <span class="source-sub" style="font-weight:400;">(optional)</span></div>
         <div class="source-sub" style="font-size:11px; margin-top:-3px;">AI decides build &amp; taper timing automatically from your fitness &amp; recovery.</div>
         ${evRows ? `<div class="travel-list">${evRows}</div>` : ""}
         <input type="text" id="newEventName" maxlength="60" placeholder="e.g. Sun Run under 50m, Spearhead Traverse" />
+        <input type="text" id="newEventNote" maxlength="140" placeholder="Optional note (e.g. current 10K ~54m, priority)" />
         <div class="trip-form-row">
           <input type="date" id="newEventDate" title="Event date" />
           <button type="button" class="mini-btn active" id="addEventBtn">+ Add</button>
         </div>
         <div class="trip-form-hdr" style="margin-top:8px;">✈️ Upcoming Travel Dates <span class="source-sub" style="font-weight:400;">(optional)</span></div>
-        <div class="source-sub" style="font-size:11px; margin-top:-3px;">Healthy food &amp; exercise access greatly reduced — shared with AI Coach &amp; Planner.</div>
+        <div class="source-sub" style="font-size:11px; margin-top:-3px;">Tap <b>Limited / Active</b> on any trip so the AI knows if exercise is reduced or high-volume (e.g. ski trip).</div>
         ${trvRows ? `<div class="travel-list">${trvRows}</div>` : ""}
-        <input type="text" id="newTravelLabel" maxlength="48" placeholder="Label (e.g. Work trip, Family visit)" />
+        <input type="text" id="newTravelLabel" maxlength="48" placeholder="Label (e.g. Work trip, Japan ski trip)" />
+        <input type="text" id="newTravelNote" maxlength="140" placeholder="Optional note (e.g. 18d skiing, +16h jet lag)" />
+        <div class="trip-form-row">
+          <select id="newTravelKind" title="Trip activity level">
+            <option value="limited">Limited food &amp; exercise</option>
+            <option value="active">Active / Ski trip</option>
+          </select>
+        </div>
         <div class="trip-form-row">
           <input type="date" id="newTravelStart" title="Start date" />
           <input type="date" id="newTravelEnd" title="End date" />
@@ -137,15 +151,18 @@ function renderPersonalGoalsSection() {
       <div class="trip-preview-pill">
         <span>🏔️ <b>${esc(ev.name)}</b> · ${ev.statusLabel}</span>
         <span class="source-sub">${formatShortDate(ev.date)}</span>
+        ${ev.note ? `<span class="trip-note-sub">${esc(ev.note)}</span>` : ""}
       </div>
     `).join("");
     const travelPillsHtml = travels.map((tr) => {
+      const isAct = tr.kind === "active";
       const whenTxt = tr.state === "in_progress"
         ? "In progress"
         : (tr.state === "upcoming" ? `in ${tr.daysUntilStart}d` : "Just returned");
       return `<div class="travel-preview-pill">
-        <span>✈️ <b>${esc(tr.label)}</b> · ${formatShortDate(tr.start_date)}–${formatShortDate(tr.end_date)}</span>
-        <span class="travel-chip">${whenTxt}</span>
+        <span>${isAct ? "🎿" : "✈️"} <b>${esc(tr.label)}</b> · ${formatShortDate(tr.start_date)}–${formatShortDate(tr.end_date)}</span>
+        <span class="travel-chip ${isAct ? "active-trip" : ""}">${isAct ? "Active / Ski" : "Limited"} · ${whenTxt}</span>
+        ${tr.note ? `<span class="trip-note-sub">${esc(tr.note)}</span>` : ""}
       </div>`;
     }).join("");
     previewEl.innerHTML = evPillsHtml + travelPillsHtml + (goals.length
@@ -159,11 +176,12 @@ document.addEventListener("click", (e) => {
   if (addEvBtn) {
     const name = (document.getElementById("newEventName")?.value || "").trim().slice(0, 60);
     const date = (document.getElementById("newEventDate")?.value || "").trim().slice(0, 10);
+    const note = (document.getElementById("newEventNote")?.value || "").trim().slice(0, 140);
     if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       alert("Enter an event name and valid date.");
       return;
     }
-    draftEvents.push({ id: `ev_${Date.now()}`, name, date });
+    draftEvents.push(note ? { id: `ev_${Date.now()}`, name, date, note } : { id: `ev_${Date.now()}`, name, date });
     draftEvents.sort((a, b) => a.date.localeCompare(b.date));
     renderPersonalGoalsSection();
     return;
@@ -177,16 +195,27 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  const toggleTrvKindBtn = e.target && e.target.closest ? e.target.closest("[data-toggle-travel-kind]") : null;
+  if (toggleTrvKindBtn) {
+    const idx = Number(toggleTrvKindBtn.dataset.toggleTravelKind);
+    if (!isNaN(idx) && idx >= 0 && idx < draftTravel.length) {
+      draftTravel[idx].kind = draftTravel[idx].kind === "active" ? "limited" : "active";
+      renderPersonalGoalsSection();
+    }
+    return;
+  }
   const addTrvBtn = e.target && e.target.closest ? e.target.closest("#addTravelBtn") : null;
   if (addTrvBtn) {
     const lbl = (document.getElementById("newTravelLabel")?.value || "").trim().slice(0, 48) || "Travel";
     const s = (document.getElementById("newTravelStart")?.value || "").trim().slice(0, 10);
     const en = (document.getElementById("newTravelEnd")?.value || "").trim().slice(0, 10);
+    const kind = document.getElementById("newTravelKind")?.value === "active" ? "active" : "limited";
+    const note = (document.getElementById("newTravelNote")?.value || "").trim().slice(0, 140);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(en) || en < s) {
       alert("Pick a valid travel start and end date (end on or after start).");
       return;
     }
-    draftTravel.push({ id: `trv_${Date.now()}`, label: lbl, start_date: s, end_date: en });
+    draftTravel.push(note ? { id: `trv_${Date.now()}`, label: lbl, start_date: s, end_date: en, kind, note } : { id: `trv_${Date.now()}`, label: lbl, start_date: s, end_date: en, kind });
     draftTravel.sort((a, b) => a.start_date.localeCompare(b.start_date));
     renderPersonalGoalsSection();
     return;
@@ -224,8 +253,9 @@ document.addEventListener("click", (e) => {
     // Also include a filled-but-unclicked event row if valid
     const pendingEvName = (document.getElementById("newEventName")?.value || "").trim().slice(0, 60);
     const pendingEvDate = (document.getElementById("newEventDate")?.value || "").trim().slice(0, 10);
+    const pendingEvNote = (document.getElementById("newEventNote")?.value || "").trim().slice(0, 140);
     if (pendingEvName && /^\d{4}-\d{2}-\d{2}$/.test(pendingEvDate)) {
-      draftEvents.push({ id: `ev_${Date.now()}`, name: pendingEvName, date: pendingEvDate });
+      draftEvents.push(pendingEvNote ? { id: `ev_${Date.now()}`, name: pendingEvName, date: pendingEvDate, note: pendingEvNote } : { id: `ev_${Date.now()}`, name: pendingEvName, date: pendingEvDate });
     }
     const seenEv = new Set();
     state.targetEvents = draftEvents
@@ -244,8 +274,10 @@ document.addEventListener("click", (e) => {
     const pendingLbl = (document.getElementById("newTravelLabel")?.value || "").trim().slice(0, 48) || "Travel";
     const pendingS = (document.getElementById("newTravelStart")?.value || "").trim().slice(0, 10);
     const pendingE = (document.getElementById("newTravelEnd")?.value || "").trim().slice(0, 10);
+    const pendingKind = document.getElementById("newTravelKind")?.value === "active" ? "active" : "limited";
+    const pendingNote = (document.getElementById("newTravelNote")?.value || "").trim().slice(0, 140);
     if (/^\d{4}-\d{2}-\d{2}$/.test(pendingS) && /^\d{4}-\d{2}-\d{2}$/.test(pendingE) && pendingE >= pendingS) {
-      draftTravel.push({ id: `trv_${Date.now()}`, label: pendingLbl, start_date: pendingS, end_date: pendingE });
+      draftTravel.push(pendingNote ? { id: `trv_${Date.now()}`, label: pendingLbl, start_date: pendingS, end_date: pendingE, kind: pendingKind, note: pendingNote } : { id: `trv_${Date.now()}`, label: pendingLbl, start_date: pendingS, end_date: pendingE, kind: pendingKind });
     }
     state.upcomingTravel = draftTravel
       .filter((t) => /^\d{4}-\d{2}-\d{2}$/.test(t.start_date) && /^\d{4}-\d{2}-\d{2}$/.test(t.end_date) && t.end_date >= t.start_date)

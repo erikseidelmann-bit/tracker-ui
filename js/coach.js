@@ -230,8 +230,8 @@ async function generateWorkout() {
       "Look closely at `weather_planner_7d` — if tomorrow or the next day is a prime outdoor/push/ski-touring window, avoid thrashing legs today. " +
       "Look at BOTH `garmin_activities_21d` and `coach_logged_workouts_21d` (for muscular fatigue Garmin HR misses). " +
       "Use `core_verdict`, `ai_dossier`, and `personal_goals` to tailor exercise selection. " +
-      "If `target_events` is present, decide yourself whether to build or taper (and how aggressively) based on the athlete's live readiness, HRV, 7D sleep bank, PMC Form, recent 21d load, and `daysOut`, balancing nearer vs. later events — there is no fixed preset taper. " +
-      "If `upcoming_travel` is present, remember that during travel dates the athlete's ability to eat healthy and exercise is greatly reduced — if currently in a travel window (`in_progress`), keep workouts low-friction and realistic; if travel starts in 1–3 days, consider banking a higher-value session before departure. " +
+      "If `target_events` is present, respect each event's `note` (e.g. baseline/priority) and decide yourself whether to build or taper (and how aggressively) based on the athlete's live readiness, HRV, 7D sleep bank, PMC Form, recent 21d load, and `daysOut`, balancing nearer vs. later events — there is no fixed preset taper. " +
+      "If `upcoming_travel` is present, check each trip's `kind` and `note`: `kind='active'` means HIGH daily physical volume (e.g. ski trip) with travel food/jet lag — build durability beforehand and prioritize fueling/recovery during; `kind='limited'` means greatly reduced healthy food & exercise access — bank higher-value sessions before departure and keep travel-window workouts low-friction and realistic. " +
       "Keep tone candid, upbeat, grounded, and data-backed. Write a crisp 2-sentence `rationale` tying the workout directly to vitals, recent training balance, weather, and goals. " +
       "Include realistic Warm-up (5–10m), Main Sets (with exact sets × reps or duration + RPE/HR zone), and Cooldown matching the time budget.";
 
@@ -416,8 +416,9 @@ export function renderCoachTab() {
             `<span class="trip-phase-pill phase-base_build">🏔️ ${escapeHtml(trip.name)} · ${escapeHtml(trip.statusLabel)}</span>`
           );
           if (soonTrv) {
+            const isAct = soonTrv.kind === "active";
             const trTxt = soonTrv.state === "in_progress" ? "In progress" : `in ${soonTrv.daysUntilStart}d`;
-            chips.push(`<span class="travel-chip">✈️ ${escapeHtml(soonTrv.label)} · ${trTxt}</span>`);
+            chips.push(`<span class="travel-chip ${isAct ? "active-trip" : ""}">${isAct ? "🎿" : "✈️"} ${escapeHtml(soonTrv.label)} · ${trTxt}</span>`);
           }
           return chips.join("");
         })()}
