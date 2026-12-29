@@ -16,6 +16,37 @@ const SETTING_OPTIONS = [
   "Mobility",
 ];
 const EFFORT_OPTIONS = ["Match Readiness", "Push", "Easy"];
+const HOME_EQUIPMENT_LIST = [
+  "bodyweight exercises & stretches",
+  "dumbbell set",
+  "resistance band",
+  "hangboard",
+];
+const PERMANENT_CONSTRAINTS = [
+  "No jumping or plyometric impact exercises (no jumping jacks, jump squats, jump lunges, box jumps, or burpees with jumps). Controlled squats, lunges, split squats, and step-ups are fine.",
+];
+const SETTINGS_STORAGE_KEY = "coach_selected_settings";
+const DEFAULT_SETTINGS = ["Home Equipment", "Outdoor Cardio", "Mobility"];
+
+function loadSavedSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        const valid = arr.filter((s) => SETTING_OPTIONS.includes(s));
+        if (valid.length) return new Set(valid);
+      }
+    }
+  } catch (_) {}
+  return new Set(DEFAULT_SETTINGS);
+}
+
+function saveSelectedSettings(set) {
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+  } catch (_) {}
+}
 
 const COACH_SCHEMA = {
   type: "OBJECT",
@@ -60,7 +91,7 @@ const COACH_SCHEMA = {
 };
 
 let selTime = "45m";
-let selSetting = "Full Gym";
+let selSettings = loadSavedSettings();
 let selEffort = "Match Readiness";
 let constraintsText = "";
 let currentPlan = null;
@@ -125,7 +156,11 @@ function buildCoachContext() {
     today_date: today,
     user_request: {
       time_budget: selTime,
-      setting: selSetting,
+      available_settings: Array.from(selSettings),
+      home_equipment_inventory: (selSettings.has("Home Equipment") || selSettings.has("Indoor Bodyweight"))
+        ? HOME_EQUIPMENT_LIST
+        : undefined,
+      permanent_constraints: PERMANENT_CONSTRAINTS,
       effort_preference: selEffort,
       constraints_and_focus: constraintsText.trim() || "None specified",
     },
@@ -179,7 +214,10 @@ async function generateWorkout() {
     const ctx = buildCoachContext();
     const sysInst =
       "You are an elite strength, conditioning, and outdoor-athlete fitness coach writing ONE practical, time-boxed workout for TODAY. " +
-      "Respect the user's time budget, setting/equipment, effort preference, and any injury/joint constraints strictly. " +
+      "Respect the user's time budget, effort preference, and any injury/joint constraints strictly. " +
+      "`available_settings` lists ALL environments and modalities the user currently has access to — choose the single best option OR blend them into one cohesive routine (e.g., outdoor cardio + mobility, or hangboard + dumbbell strength + stretches) based on readiness, weather, recent training fatigue, and time budget. " +
+      "When `home_equipment_inventory` is provided, ONLY prescribe home exercises that use that gear (bodyweight exercises & stretches, dumbbell set, resistance band, hangboard) — do not assume barbells, machines, pull-up bars, or kettlebells unless Full Gym is selected. " +
+      "STRICT NO-JUMPING RULE: NEVER prescribe any jumping or high-impact plyometric movements (no jumping jacks, jump squats, jump lunges, box jumps, or jump burpees). Controlled squats, lunges, split squats, and step-ups are fine. " +
       "Look closely at `weather_planner_7d` — if tomorrow or the next day is a prime outdoor/push/ski-touring window, avoid thrashing legs today. " +
       "Look at BOTH `garmin_activities_21d` and `coach_logged_workouts_21d` (for muscular fatigue Garmin HR misses). " +
       "Use `core_verdict`, `ai_dossier`, and `personal_goals` to tailor exercise selection. " +
@@ -395,16 +433,24 @@ export function renderCoachTab() {
     <div class="coach-chip-group">
       <div class="coach-group-lbl">${label}</div>
       <div class="coach-chips">
-        ${opts.map((o) => `<button type="button" class="coach-chip ${o === current ? "active" : ""}" ${attr}="${escapeAttr(o)}">${escapeHtml(o)}</button>`).join("")}
+        ${opts.map((o) => {
+          const isActive = current instanceof Set ? current.has(o) : o === current;
+          return `<button type="button" class="coach-chip ${isActive ? "active" : ""}" ${attr}="${escapeAttr(o)}">${escapeHtml(o)}</button>`;
+        }).join("")}
       </div>
     </div>
   `;
+
+  const homeGearNote = selSettings.has("Home Equipment")
+    ? `<div class="source-sub" style="margin:-4px 0 10px; font-size:11px;">Home gear: Bodyweight/stretches, dumbbells, resistance band, hangboard · No jumping</div>`
+    : `<div class="source-sub" style="margin:-4px 0 10px; font-size:11px;">Permanent rule: No jumping exercises (squats &amp; lunges OK)</div>`;
 
   const builderCard = `
     <div class="w2-card">
       ${keyBar}
       ${chipGroup("Time", TIME_OPTIONS, selTime, "data-coach-time")}
-      ${chipGroup("Setting", SETTING_OPTIONS, selSetting, "data-coach-setting")}
+      ${chipGroup("Setting / Access (toggle 1 or more)", SETTING_OPTIONS, selSettings, "data-coach-setting")}
+      ${homeGearNote}
       ${chipGroup("Effort", EFFORT_OPTIONS, selEffort, "data-coach-effort")}
       <div class="coach-chip-group" style="margin-bottom:10px;">
         <div class="coach-group-lbl">Constraints or Focus (Optional)</div>
@@ -426,7 +472,16 @@ export function renderCoachTab() {
     b.onclick = () => { selTime = b.dataset.coachTime; renderCoachTab(); };
   });
   container.querySelectorAll("[data-coach-setting]").forEach((b) => {
-    b.onclick = () => { selSetting = b.dataset.coachSetting; renderCoachTab(); };
+    b.onclick = () => {
+      const val = b.dataset.coachSetting;
+      if (selSettings.has(val)) {
+        if (selSettings.size > 1) selSettings.delete(val);
+      } else {
+        selSettings.add(val);
+      }
+      saveSelectedSettings(selSettings);
+      renderCoachTab();
+    };
   });
   container.querySelectorAll("[data-coach-effort]").forEach((b) => {
     b.onclick = () => { selEffort = b.dataset.coachEffort; renderCoachTab(); };
@@ -475,7 +530,7 @@ export function renderCoachTab() {
         title: currentPlan.title,
         focus: currentPlan.focus,
         duration_min: Number(currentPlan.duration_min) || parseDurationMins(selTime),
-        setting: selSetting,
+        setting: Array.from(selSettings).join(" + "),
         effort: selEffort,
         muscle_groups: Array.isArray(currentPlan.muscle_groups) ? currentPlan.muscle_groups : [],
         exercises: (currentPlan.main_sets || []).map((ex) => ({
