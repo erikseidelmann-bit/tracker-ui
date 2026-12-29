@@ -25,11 +25,7 @@ let anatOutcome = "mood";
 let showNewExpForm = false;
 let fcSliders = {};
 
-// #29 Sandbox & #31 Pixel Grid state
-let sbKeyA = "alcohol";
-let sbKeyB = "hrv";
-let sbRange = 90;
-let sbTransform = "lag_1";
+// #31 Pixel Grid state
 let pixelMetric = "goal_score";
 
 function shiftDate(dateStr, deltaDays) {
@@ -505,96 +501,6 @@ function renderDayOfWeekCard(ins) {
   `;
 }
 
-function renderSandboxCard() {
-  const catalog = getCatalog();
-  if (!catalog.length) return "";
-  const catMap = getCatalogMap();
-  if (!catMap[sbKeyA]) sbKeyA = catalog[0].key;
-  if (!catMap[sbKeyB]) sbKeyB = (catalog[1] || catalog[0]).key;
-  const itemA = catMap[sbKeyA], itemB = catMap[sbKeyB];
-
-  const fullSeq = getSeries(localDateStr(0), sbRange + 25);
-  const rawA = fullSeq.map((w) => (w.data.v[sbKeyA] === undefined || w.data.v[sbKeyA] === null) ? null : Number(w.data.v[sbKeyA]));
-  const rawB = fullSeq.map((w) => (w.data.v[sbKeyB] === undefined || w.data.v[sbKeyB] === null) ? null : Number(w.data.v[sbKeyB]));
-  const transA = fullSeq.map((_, i) => {
-    if (sbTransform.startsWith("lag_")) {
-      const lag = Number(sbTransform.split("_")[1]);
-      return i - lag >= 0 ? rawA[i - lag] : null;
-    }
-    const win = Number(sbTransform.split("_")[1]);
-    const sl = [];
-    for (let j = Math.max(0, i - win + 1); j <= i; j++) if (rawA[j] !== null) sl.push(rawA[j]);
-    return sl.length >= Math.ceil(win * 0.5) ? sl.reduce((a, b) => a + b, 0) / sl.length : null;
-  });
-
-  const viewSeq = fullSeq.slice(-sbRange), viewA = transA.slice(-sbRange), viewB = rawB.slice(-sbRange);
-  const sp = computeSpearmanJS(viewA, viewB);
-  const numA = viewA.filter((x) => x !== null), numB = viewB.filter((x) => x !== null);
-  const W = 340, H = 128, padL = 32, padR = 32, padT = 12, padB = 20;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  const xOf = (i) => padL + (viewSeq.length > 1 ? (i / (viewSeq.length - 1)) * plotW : plotW / 2);
-
-  let chartSvg = `<div class="empty-hint" style="padding:18px 0; text-align:center;">Not enough overlapping data in ${sbRange}D.</div>`;
-  if (numA.length >= 2 && numB.length >= 2) {
-    let minA = Math.min(...numA), maxA = Math.max(...numA), minB = Math.min(...numB), maxB = Math.max(...numB);
-    const padA = Math.max((maxA - minA) * 0.12, 0.5), padB = Math.max((maxB - minB) * 0.12, 0.5);
-    minA -= padA; maxA += padA; minB -= padB; maxB += padB;
-    const yA = (v) => padT + (1 - (v - minA) / (maxA - minA)) * plotH;
-    const yB = (v) => padT + (1 - (v - minB) / (maxB - minB)) * plotH;
-    const toPaths = (arr, yFn) => {
-      const segs = []; let cur = [];
-      arr.forEach((v, i) => { if (v !== null) cur.push(`${xOf(i).toFixed(1)},${yFn(v).toFixed(1)}`); else if (cur.length) { segs.push(cur); cur = []; } });
-      if (cur.length) segs.push(cur);
-      return segs;
-    };
-    chartSvg = `
-      <svg class="line-svg" viewBox="0 0 ${W} ${H}">
-        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="rgba(51,65,85,0.45)" stroke-width="0.8" />
-        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="rgba(51,65,85,0.55)" stroke-width="0.8" />
-        <text x="${padL - 4}" y="${padT + 4}" text-anchor="end" fill="#38bdf8" font-size="8.5">${fmtVal(maxA, "")}</text>
-        <text x="${padL - 4}" y="${padT + plotH + 2}" text-anchor="end" fill="#38bdf8" font-size="8.5">${fmtVal(minA, "")}</text>
-        <text x="${W - padR + 4}" y="${padT + 4}" text-anchor="start" fill="#22c55e" font-size="8.5">${fmtVal(maxB, "")}</text>
-        <text x="${W - padR + 4}" y="${padT + plotH + 2}" text-anchor="start" fill="#22c55e" font-size="8.5">${fmtVal(minB, "")}</text>
-        ${toPaths(viewA, yA).map((p) => `<polyline fill="none" stroke="#38bdf8" stroke-width="1.8" points="${p.join(" ")}" />`).join("")}
-        ${toPaths(viewB, yB).map((p) => `<polyline fill="none" stroke="#22c55e" stroke-width="1.8" points="${p.join(" ")}" />`).join("")}
-        <text x="${padL}" y="${H - 4}" text-anchor="start" fill="#94a3b8" font-size="9">${formatShortDate(viewSeq[0].date)}</text>
-        <text x="${W - padR}" y="${H - 4}" text-anchor="end" fill="#94a3b8" font-size="9">${formatShortDate(viewSeq[viewSeq.length - 1].date)}</text>
-      </svg>
-    `;
-  }
-
-  const optsOf = (sel) => catalog.map((c) => `<option value="${c.key}" ${c.key === sel ? "selected" : ""}>${c.label}</option>`).join("");
-  const tfOpts = [
-    ["lag_0", "Same-day (0d)"], ["lag_1", "Lag +1 day"], ["lag_2", "Lag +2 days"], ["lag_3", "Lag +3 days"],
-    ["roll_7", "7D consistency avg"], ["roll_14", "14D consistency avg"], ["roll_21", "21D consistency avg"]
-  ].map(([v, l]) => `<option value="${v}" ${v === sbTransform ? "selected" : ""}>${l}</option>`).join("");
-
-  return `
-    <div class="w2-card" id="sandboxCard">
-      <div class="w2-head">
-        <div>
-          <div class="w2-title">🔬 Dual-Metric Sandbox</div>
-          <div class="w2-sub">Compare any two metrics with lags or 7–21D rolling windows</div>
-        </div>
-        <span class="streak-pill ${sp && Math.abs(sp.r) >= 0.3 ? "period" : ""}">${sp ? `r = ${sp.r >= 0 ? "+" : ""}${sp.r.toFixed(2)} (n=${sp.n})` : "r = —"}</span>
-      </div>
-      <div class="sb-controls">
-        <select class="layout-select sb-sel-a" id="sbSelectA">${optsOf(sbKeyA)}</select>
-        <select class="layout-select sb-sel-b" id="sbSelectB">${optsOf(sbKeyB)}</select>
-      </div>
-      <div class="sb-controls" style="margin-top:6px;">
-        <select class="layout-select" id="sbTransformSel" style="flex:1; max-width:none;">${tfOpts}</select>
-        <div class="range-toggle">
-          <button class="range-btn ${sbRange === 30 ? "active" : ""}" data-sb-range="30">30D</button>
-          <button class="range-btn ${sbRange === 90 ? "active" : ""}" data-sb-range="90">90D</button>
-        </div>
-      </div>
-      <div style="margin-top:8px;">${chartSvg}</div>
-      <div class="line-legend"><span><span style="color:#38bdf8;">—</span> ${itemA.label} · <span style="color:#22c55e;">—</span> ${itemB.label}</span></div>
-    </div>
-  `;
-}
-
 function renderPixelGridCard() {
   const catalog = getCatalog(), catMap = getCatalogMap();
   const seq = getSeries(localDateStr(0), 91);
@@ -808,15 +714,6 @@ export function renderInsightsTab() {
 
   const dowSel = document.getElementById("dowMetricSelect");
   if (dowSel) dowSel.onchange = (e) => { dowMetric = e.target.value; renderInsightsTab(); };
-  const selA = document.getElementById("sbSelectA");
-  if (selA) selA.onchange = (e) => { sbKeyA = e.target.value; renderInsightsTab(); };
-  const selB = document.getElementById("sbSelectB");
-  if (selB) selB.onchange = (e) => { sbKeyB = e.target.value; renderInsightsTab(); };
-  const selTf = document.getElementById("sbTransformSel");
-  if (selTf) selTf.onchange = (e) => { sbTransform = e.target.value; renderInsightsTab(); };
-  container.querySelectorAll("[data-sb-range]").forEach((b) => {
-    b.onclick = () => { sbRange = Number(b.dataset.sbRange); renderInsightsTab(); };
-  });
   const pxSel = document.getElementById("pixelMetricSel");
   if (pxSel) pxSel.onchange = (e) => { pixelMetric = e.target.value; renderInsightsTab(); };
   container.querySelectorAll("[data-px-jump]").forEach((el) => {

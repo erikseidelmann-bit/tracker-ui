@@ -1,10 +1,26 @@
 import {
   state, appView, OVERVIEW_CATEGORIES, localDateStr, formatDisplayDate,
   formatRelativeTime, formatShortDate, maxAllowedDateStr, cleanFloat,
-  getMetricConfig, normalizeConfig, markPending, markConfigPending,
+  getMetricConfig, normalizeConfig, markPending, markConfigPending, setDailyNote,
   shiftCurrentDate, setCurrentDate, forceSyncAllSources,
   archiveTag, unarchiveTag, renameTag, archiveMetric, unarchiveMetric, renameMetric
 } from "./state.js";
+
+const DEFAULT_LIMIT_TAGS = new Set([
+  "alcohol", "late_meal", "late_caffeine", "afternoon_caffeine", "afternoon_caffine",
+  "couch_sleep", "ate_junk_food", "intrusive_thoughts", "work_stress", "relationship_stress",
+  "poor_sleep", "screen_before_bed"
+]);
+const DEFAULT_CONTEXT_TAGS = new Set([
+  "sick", "injured", "transit_day", "traveling_work", "traveling_personal",
+  "rest_day", "solo_day", "social_event", "weekend"
+]);
+function getTagRole(tag) {
+  if (state.tagRoles && ["build", "limit", "context"].includes(state.tagRoles[tag])) return state.tagRoles[tag];
+  if (DEFAULT_CONTEXT_TAGS.has(tag)) return "context";
+  if (DEFAULT_LIMIT_TAGS.has(tag)) return "limit";
+  return "build";
+}
 
 let addingMetric = false;
 let editingMetrics = false;
@@ -20,6 +36,10 @@ function setMetricValue(metric, newVal) {
     delete state.metricsByDate[d][metric];
   } else {
     state.metricsByDate[d][metric] = cleanFloat(Number(newVal));
+    // Auto-populate alcoholic_drinks = 0 when logging any other metric on a day with no drinks entered
+    if (metric !== "alcoholic_drinks" && state.metricsByDate[d].alcoholic_drinks === undefined) {
+      state.metricsByDate[d].alcoholic_drinks = 0;
+    }
   }
   markPending(d);
 }
@@ -208,6 +228,11 @@ function renderSourcesPanel() {
 
 export function openSourcesDrawer() {
   showingSources = true;
+  const noteInp = document.getElementById("dailyNoteInput");
+  if (noteInp && document.activeElement !== noteInp) {
+    noteInp.value = (state.notesByDate && state.notesByDate[curDate]) || "";
+  }
+
   renderPersonalGoalsSection();
   renderSourcesPanel();
   document.getElementById("sourcesSection").scrollIntoView({ behavior: "smooth" });
@@ -402,6 +427,8 @@ export function renderLogTab() {
     } else {
       const step = mCfg.step;
       const unitStr = mCfg.unit ? ` ${mCfg.unit}` : "";
+      const hasZeroTap = metric === "alcoholic_drinks" || metric === "coffees";
+      const isZero = val !== "" && Number(val) === 0;
       const row = document.createElement("div");
       row.className = "metric-row";
       row.innerHTML = `
@@ -410,6 +437,7 @@ export function renderLogTab() {
           <span class="step-hint">±${step}${unitStr}</span>
         </div>
         <div class="stepper">
+          ${hasZeroTap ? `<button type="button" class="zero-tap-btn ${isZero ? "active" : ""}" data-act="zero" title="Quick-log 0">0</button>` : ""}
           <button data-act="dec">−</button>
           <input type="number" step="any" value="${val}" placeholder="–" />
           <button data-act="inc">+</button>
@@ -421,6 +449,8 @@ export function renderLogTab() {
         if (v === "" || v === null || isNaN(Number(v))) { setMetricValue(metric, ""); input.value = ""; }
         else { const c = cleanFloat(Number(v)); setMetricValue(metric, c); input.value = c; }
       };
+      const zeroBtn = row.querySelector('[data-act="zero"]');
+      if (zeroBtn) zeroBtn.onclick = () => updateInput(0);
       row.querySelector('[data-act="dec"]').onclick = () => updateInput(Math.max(0, (Number(input.value) || 0) - step));
       row.querySelector('[data-act="inc"]').onclick = () => updateInput((Number(input.value) || 0) + step);
       input.onchange = () => updateInput(input.value);
@@ -559,6 +589,18 @@ export function renderLogTab() {
         });
         sel.onchange = () => { state.tagCategories[tag] = sel.value; markConfigPending(); };
 
+        const role = getTagRole(tag);
+        const roleBtn = document.createElement("button");
+        roleBtn.className = `mini-btn tag-role-btn role-${role}`;
+        roleBtn.textContent = role === "build" ? "Build" : (role === "limit" ? "Limit" : "Context");
+        roleBtn.title = "Habit role for Weekly Balance & Forming/Slipping mirror (tap to cycle)";
+        roleBtn.onclick = () => {
+          const next = role === "build" ? "limit" : (role === "limit" ? "context" : "build");
+          if (!state.tagRoles || typeof state.tagRoles !== "object") state.tagRoles = {};
+          state.tagRoles[tag] = next;
+          markConfigPending();
+        };
+
         const renBtn = document.createElement("button");
         renBtn.className = "mini-btn"; renBtn.textContent = "✎"; renBtn.title = "Rename tag (preserves history)";
         renBtn.onclick = () => promptRenameTag(tag);
@@ -567,7 +609,7 @@ export function renderLogTab() {
         archBtn.className = "mini-btn warn"; archBtn.textContent = "Archive"; archBtn.title = "Hide from daily Log tab (keeps history)";
         archBtn.onclick = () => archiveTag(tag);
 
-        ctrls.append(sel, renBtn, archBtn);
+        ctrls.append(roleBtn, sel, renBtn, archBtn);
         row.append(nameEl, ctrls);
         list.appendChild(row);
       });
@@ -601,6 +643,11 @@ export function renderLogTab() {
       archSec.appendChild(row);
     });
     tContainer.appendChild(archSec);
+  }
+
+  const noteInp = document.getElementById("dailyNoteInput");
+  if (noteInp && document.activeElement !== noteInp) {
+    noteInp.value = (state.notesByDate && state.notesByDate[curDate]) || "";
   }
 
   renderPersonalGoalsSection();
@@ -691,6 +738,13 @@ export function initLogTab() {
   document.getElementById("newMetricInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addMetric(); });
   document.getElementById("newCatInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addCat(); });
   document.getElementById("newTagInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addTag(); });
+
+  const noteInp = document.getElementById("dailyNoteInput");
+  if (noteInp) {
+    noteInp.addEventListener("input", () => { setDailyNote(appView.currentDate, noteInp.value, true); });
+    noteInp.addEventListener("change", () => { setDailyNote(appView.currentDate, noteInp.value, false); });
+    noteInp.addEventListener("blur", () => { setDailyNote(appView.currentDate, noteInp.value, false); });
+  }
 
   document.getElementById("forceSyncAllBtn").onclick = async () => {
     if (forceSyncBusy) return;

@@ -182,7 +182,19 @@ const HELP_SECTIONS = [
       },
       {
         term: "Multi-Day Streak Lags (Delayed Correlations)",
-        body: "Scans 2–3+ consecutive-day runs (like 3 nights of drinks, short sleep, or heavy load) and 3-day cumulative doses against outcomes 3–10 days later, filtered by Benjamini-Hochberg FDR and home-only confounder checks to catch delayed cascades."
+        body: "Scans 2–3+ consecutive-day runs (like 3 nights of drinks, short sleep, or heavy load) and 3-day cumulative doses against outcomes 3–10 days later, clustered into distinct non-overlapping calendar episodes (≥3 episodes spaced ≥4 days apart) with pre→post shifts, Benjamini-Hochberg FDR, and home-only checks."
+      },
+      {
+        term: "5-Pillar Weekly Balance & Habit Momentum Mirror",
+        body: "Scores Recovery, Fitness, Nutrition (adherence-neutral across logged days + hydration), Mind, and Habits over the last 7 completed days vs. prior 7 days. Tap the card on Overview to expand 1-line diagnostics, 14-day Forming ↑ / Slipping ↓ habits (classify tags as Build, Limit, or Context under Log → ✎ Organize), and your Body Recomp strip (weight, EMA trend, 14D delta, implied TDEE)."
+      },
+      {
+        term: "Auto-Zero Counter Logging",
+        body: "Whenever you log any metric for a day without entering alcoholic_drinks, the app automatically records 0 so sober recovery days are never confused with missing data. Tap the compact 0 quick-tap button on Alcoholic Drinks or Coffees to log zero directly."
+      },
+      {
+        term: "1-Line Daily Context Note",
+        body: "Optional short note on the Log tab saved offline-first to manual_notes.csv. Fed directly into Morning Mastermind, Yesterday Recap, and Coach context so HRV drops or fatigue have real-life explanations."
       }
     ]
   }

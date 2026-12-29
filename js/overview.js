@@ -17,6 +17,91 @@ let chartRange = 7;          // 1 | 7 | 30 | 90
 let drillViewMode = "chart"; // "chart" | "heatmap"
 let excludeToday = true;
 let briefExpanded = false;
+let balanceExpanded = false;
+const CUMULATIVE_TODAY_KEYS = new Set(["steps", "active_kcal", "intensity_mins", "floors", "water_l", "calories_in", "protein_g", "fiber_g", "distance_km"]);
+
+function isCalmTodayPacing(item, selDate, ev) {
+  if (!item || !ev || selDate !== localDateStr(0)) return false;
+  if (new Date().getHours() >= 16) return false;
+  if (!CUMULATIVE_TODAY_KEYS.has(item.key)) return false;
+  if (ev.dir === "lte") return false;
+  return ev.tier === "red" || ev.tier === "yellow";
+}
+
+function renderLifeBalanceCard() {
+  const lb = state.insightsData && state.insightsData.life_balance;
+  if (!lb || !Array.isArray(lb.pillars) || !lb.pillars.length) return "";
+  const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const tiles = lb.pillars.map((p) => {
+    const sc = p.score;
+    const tier = sc === null || sc === undefined ? "info" : (sc >= 75 ? "green" : (sc >= 55 ? "yellow" : "red"));
+    const dCls = p.delta > 0 ? "up" : (p.delta < 0 ? "down" : "flat");
+    const dTxt = p.delta === null || p.delta === undefined ? "—" : (p.delta === 0 ? "flat" : `${p.delta > 0 ? "+" : ""}${p.delta}`);
+    return `
+      <div class="balance-tile tier-${tier}">
+        <div class="balance-ico">${p.icon || "•"}</div>
+        <div class="balance-score">${sc ?? "—"}</div>
+        <div class="balance-lbl">${esc(p.label)}</div>
+        <div class="balance-delta ${dCls}">${dTxt}</div>
+      </div>
+    `;
+  }).join("");
+
+  let drawerHtml = "";
+  if (balanceExpanded) {
+    const diags = lb.pillars.map((p) => `
+      <div class="balance-diag-row">
+        <span>${p.icon || "•"} <b>${esc(p.label)}</b></span>
+        <span class="balance-diag-note">${esc(p.note || "")}</span>
+      </div>
+    `).join("");
+    const fItems = (lb.forming || []).length
+      ? lb.forming.map((it) => `<div class="balance-habit-item"><span>${esc(it.label)}</span><span class="balance-delta up">${esc(it.delta_text)}</span></div>`).join("")
+      : `<div class="source-sub">Steady week</div>`;
+    const sItems = (lb.slipping || []).length
+      ? lb.slipping.map((it) => `<div class="balance-habit-item"><span>${esc(it.label)}</span><span class="balance-delta down">${esc(it.delta_text)}</span></div>`).join("")
+      : `<div class="source-sub">Nothing slipping ✓</div>`;
+    let recompHtml = "";
+    if (lb.recomp && lb.recomp.latest_weight !== undefined) {
+      const rc = lb.recomp;
+      const d14 = rc.delta_14d !== null && rc.delta_14d !== undefined ? `${rc.delta_14d > 0 ? "+" : ""}${rc.delta_14d} ${rc.unit} (14D)` : "";
+      const tdee = rc.implied_tdee ? `Est. TDEE: <b>${rc.implied_tdee} kcal</b>` : (rc.weigh_ins_30d < 3 ? "Log weight 2–3x/wk for TDEE" : "Needs 6+ food logs for TDEE");
+      recompHtml = `
+        <div class="balance-recomp-strip">
+          <span>⚖️ <b>${rc.latest_weight} ${rc.unit}</b> (trend ${rc.trend_weight} ${rc.unit})${d14 ? ` · ${d14}` : ""}</span>
+          <span>${tdee}</span>
+        </div>
+      `;
+    }
+    drawerHtml = `
+      <div class="balance-drawer" id="balanceDrawerBody">
+        <div class="balance-diag-list">${diags}</div>
+        <div class="balance-habits-grid">
+          <div class="balance-habit-col">
+            <div class="balance-habit-hdr up">↑ Forming (14D)</div>
+            ${fItems}
+          </div>
+          <div class="balance-habit-col">
+            <div class="balance-habit-hdr down">↓ Slipping (14D)</div>
+            ${sItems}
+          </div>
+        </div>
+        ${recompHtml}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="balance-card" id="lifeBalanceCard">
+      <div class="balance-head">
+        <span class="balance-title">⚖️ 5-Pillar Weekly Balance</span>
+        <span class="balance-sub">${esc(lb.window_label || "Last 7D vs Prior 7D")} ${balanceExpanded ? "▴" : "▾"}</span>
+      </div>
+      <div class="balance-grid">${tiles}</div>
+      ${drawerHtml}
+    </div>
+  `;
+}
 let vitalsOverlayMetric = "hrv";
 let activityLoadMode = "auto";
 let nutrSortMode = "default"; // "default" | "lowest"
@@ -435,10 +520,14 @@ function renderSummaryView(container, day, selDate) {
     if (!item) return "";
     const val = day.v[key];
     const base = getBiometricBandMode(item) ? getBaselineStats(item.key, selDate, 30) : null;
-    const ev = evaluateItemForDay(item, day, base);
-    const subTarget = item.is_binary
-      ? (Number(val) >= 1 ? "Done" : "Not logged")
-      : (ev.labelRange ? `${ev.labelRange}${item.unit === "kcal" ? "" : item.unit}` : (ev.target !== undefined ? `${ev.dir === "lte" ? "≤" : "/"} ${fmtCompact(ev.target, item.unit)}` : ""));
+    const evRaw = evaluateItemForDay(item, day, base);
+    const calm = isCalmTodayPacing(item, selDate, evRaw);
+    const ev = calm ? { ...evRaw, tier: "info" } : evRaw;
+    const subTarget = calm
+      ? "In progress"
+      : (item.is_binary
+        ? (Number(val) >= 1 ? "Done" : "Not logged")
+        : (ev.labelRange ? `${ev.labelRange}${item.unit === "kcal" ? "" : item.unit}` : (ev.target !== undefined ? `${ev.dir === "lte" ? "≤" : "/"} ${fmtCompact(ev.target, item.unit)}` : "")));
     const visual = item.is_binary
       ? `<div class="ring-wrap">${binaryBadgeHtml(val, true, ev)}</div>`
       : `<div class="ring-wrap">${ringSvg(ev.pct, ev.tier, false)}<div class="ring-center">${fmtCompact(val, item.unit)}</div></div>`;
@@ -462,11 +551,15 @@ function renderSummaryView(container, day, selDate) {
       const val = day.v[item.key];
       const needBase = Boolean(getBiometricBandMode(item)) || item.chart === "line";
       const base = needBase ? getBaselineStats(item.key, selDate, 30) : null;
-      const ev = evaluateItemForDay(item, day, base);
+      const evRaw = evaluateItemForDay(item, day, base);
+      const calm = isCalmTodayPacing(item, selDate, evRaw);
+      const ev = calm ? { ...evRaw, tier: "info" } : evRaw;
       const showRing = !item.is_binary && ev.tier !== "info" && ev.tier !== "none";
 
       let subHtml = "";
-      if (item.is_binary) {
+      if (calm) {
+        subHtml = `<div class="stat-goal">In progress</div>`;
+      } else if (item.is_binary) {
         subHtml = "";
       } else if (ev.target !== undefined) {
         subHtml = `<div class="stat-goal">${ev.labelRange ? `${ev.labelRange}${item.unit === "kcal" ? " kcal" : (item.unit ? " " + item.unit : "")}` : `${ev.dir === "lte" ? "≤" : "≥"} ${fmtCompact(ev.target, item.unit)}`}</div>`;
@@ -547,6 +640,7 @@ function renderSummaryView(container, day, selDate) {
     ${renderYesterdayRecapCard(selDate)}
     ${renderPhysioDriftStrip(selDate)}
     ${renderReadinessCard(day, selDate, protInfo, briefExpanded)}
+    ${renderLifeBalanceCard()}
     ${heroHtml ? `<div class="hero-rings hero-cnt-${getHeroMetrics().length}">${heroHtml}</div>` : ""}
     <div class="tier-legend">
       <span><i class="tier-swatch swatch-red"></i>Short</span>
@@ -566,6 +660,12 @@ function renderSummaryView(container, day, selDate) {
   document.getElementById("toggleProtectBtn").onclick = () => toggleProtectedDate(selDate);
   const briefEl = document.getElementById("readinessBriefCard");
   if (briefEl) briefEl.onclick = () => { briefExpanded = !briefExpanded; renderOverviewTab(); };
+  const balEl = document.getElementById("lifeBalanceCard");
+  if (balEl) balEl.onclick = (e) => {
+    if (e.target && e.target.closest && e.target.closest("#balanceDrawerBody")) return;
+    balanceExpanded = !balanceExpanded;
+    renderOverviewTab();
+  };
 
   container.querySelectorAll("[data-drill]").forEach((el) => {
     el.onclick = () => {

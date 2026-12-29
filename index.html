@@ -119,6 +119,11 @@
 
     <div id="tagsContainer"></div>
 
+    <div class="daily-note-section" id="dailyNoteSection">
+      <div class="daily-note-lbl">📝 Daily Context Note <span class="source-sub" style="font-weight:400;">(optional · fed to AI Coach)</span></div>
+      <input type="text" id="dailyNoteInput" maxlength="200" placeholder="1-line note (e.g. brutal work deadline, sore calves, great flight sleep)..." />
+    </div>
+
     <div class="section-header" id="personalGoalsSection">
       <h2>Goals <span class="source-sub" style="font-weight:500;">(AI Context)</span></h2>
       <button class="organize-btn" id="togglePersonalGoalsBtn">▾ Edit</button>
@@ -245,7 +250,7 @@
     import { uploadCronometerCSV, exportMasterCSV, exportFullBackupZip, formatRelativeTime } from "./js/state.js";
     import {
       state, config, appView, saveConfig, onChange, localDateStr,
-      syncWithGitHub, captureTodayLocation, setCurrentDate
+      syncWithGitHub, captureTodayLocation, setCurrentDate, hasPendingChanges
     } from "./js/state.js";
     import { initLogTab, renderLogTab, openSourcesDrawer } from "./js/log.js";
     import { initOverviewTab, renderOverviewTab } from "./js/overview.js";
@@ -258,21 +263,24 @@
     let lastTodayStr = localDateStr(0);
 
     function updateHeader() {
+      const pill = document.getElementById("statusPill");
       const dot = document.getElementById("statusDot");
       const txt = document.getElementById("statusText");
-      const n = state.pendingDates.length;
-      const locN = state.pendingLocationDates.length;
-      const woN = Array.isArray(state.pendingWorkouts) ? state.pendingWorkouts.length : 0;
-      const hasPending = n > 0 || locN > 0 || woN > 0 || state.configPending;
+      const totalPending = hasPendingChanges();
+      const hasPending = totalPending > 0;
+      pill.classList.toggle("pending-sync", Boolean(hasPending && navigator.onLine && config.token && !appView.statusOverride));
 
       if (appView.statusOverride) {
         txt.textContent = appView.statusOverride;
       } else if (!navigator.onLine) {
         dot.className = "dot offline";
-        txt.textContent = hasPending ? "Offline (unsynced)" : "Offline";
+        txt.textContent = hasPending ? `Offline (${totalPending} unsynced)` : "Offline";
+      } else if (hasPending && config.token) {
+        dot.className = "dot pending";
+        txt.textContent = `↻ Sync (${totalPending} pending)`;
       } else if (hasPending) {
         dot.className = "dot pending";
-        txt.textContent = n > 0 ? `${n} day${n > 1 ? "s" : ""} pending` : (woN > 0 ? `${woN} workout${woN > 1 ? "s" : ""} pending` : (locN > 0 ? "Location pending" : "Config pending"));
+        txt.textContent = `${totalPending} pending`;
       } else {
         dot.className = "dot";
         txt.textContent = config.token ? "Synced" : "Not connected";
@@ -430,8 +438,12 @@
 
     document.getElementById("gpsBtn").onclick = () => captureTodayLocation(true);
     document.getElementById("statusPill").onclick = () => {
-      switchTab("log");
-      openSourcesDrawer();
+      if (hasPendingChanges() > 0 && navigator.onLine && config.token) {
+        syncWithGitHub(openSettings);
+      } else {
+        switchTab("log");
+        openSourcesDrawer();
+      }
     };
     document.getElementById("syncBtn").onclick = async () => {
       const btn = document.getElementById("syncBtn");
@@ -456,8 +468,7 @@
     });
 
     window.addEventListener("online", () => {
-      const hasPendingWo = Array.isArray(state.pendingWorkouts) && state.pendingWorkouts.length > 0;
-      if (state.pendingDates.length || state.pendingLocationDates.length || hasPendingWo || state.configPending) {
+      if (hasPendingChanges() > 0) {
         syncWithGitHub(openSettings);
       } else {
         updateHeader();

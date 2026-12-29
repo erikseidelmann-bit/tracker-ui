@@ -85,6 +85,7 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   knownTags: [...DEFAULT_TAGS],
   categories: [...DEFAULT_CATEGORIES],
   tagCategories: {},
+  tagRoles: {},
   goals: {},
   mainMetrics: {},
   heroMetrics: [...DEFAULT_HERO_METRICS],
@@ -102,12 +103,14 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   pendingWorkouts: [],
   metricsByDate: {},
   tagsByDate: {},
+  notesByDate: {},
   locationsByDate: {},
   weatherByDate: {},
   dashboardData: null,
   insightsData: null,
   syncStatus: null,
   pendingDates: [],
+  pendingNoteDates: [],
   pendingLocationDates: [],
   configPending: false
 };
@@ -175,6 +178,7 @@ export function normalizeConfig() {
   state.categories.push("Uncategorized");
 
   if (!state.tagCategories || typeof state.tagCategories !== "object") state.tagCategories = {};
+  if (!state.tagRoles || typeof state.tagRoles !== "object") state.tagRoles = {};
   state.knownTags.forEach((t) => {
     if (!state.categories.includes(state.tagCategories[t])) state.tagCategories[t] = "Uncategorized";
   });
@@ -197,8 +201,10 @@ export function normalizeConfig() {
   if (!Array.isArray(state.workoutLog)) state.workoutLog = [];
   if (!Array.isArray(state.pendingWorkouts)) state.pendingWorkouts = [];
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
+  if (!state.notesByDate || typeof state.notesByDate !== "object") state.notesByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
   if (!Array.isArray(state.pendingDates)) state.pendingDates = [];
+  if (!Array.isArray(state.pendingNoteDates)) state.pendingNoteDates = [];
   if (!Array.isArray(state.pendingLocationDates)) state.pendingLocationDates = [];
   state.archivedTags = Array.isArray(state.archivedTags) ? Array.from(new Set(state.archivedTags.map((t) => String(t || '').trim()).filter(Boolean))).sort() : [];
   state.archivedMetrics = Array.isArray(state.archivedMetrics) ? Array.from(new Set(state.archivedMetrics.map((m) => String(m || '').trim()).filter(Boolean))) : [];
@@ -221,6 +227,26 @@ export function markConfigPending() {
   state.configPending = true;
   saveState();
   notify();
+}
+
+export function setDailyNote(dateStr, text, silent = false) {
+  if (!dateStr) return;
+  if (!state.notesByDate || typeof state.notesByDate !== "object") state.notesByDate = {};
+  if (!Array.isArray(state.pendingNoteDates)) state.pendingNoteDates = [];
+  const clean = String(text || "").slice(0, 200);
+  if (clean.trim()) state.notesByDate[dateStr] = clean;
+  else delete state.notesByDate[dateStr];
+  if (!state.pendingNoteDates.includes(dateStr)) state.pendingNoteDates.push(dateStr);
+  saveState();
+  if (!silent) notify();
+}
+
+export function hasPendingChanges() {
+  const n = Array.isArray(state.pendingDates) ? state.pendingDates.length : 0;
+  const noteN = Array.isArray(state.pendingNoteDates) ? state.pendingNoteDates.length : 0;
+  const locN = Array.isArray(state.pendingLocationDates) ? state.pendingLocationDates.length : 0;
+  const woN = Array.isArray(state.pendingWorkouts) ? state.pendingWorkouts.length : 0;
+  return n + noteN + locN + woN + (state.configPending ? 1 : 0);
 }
 
 export function shiftCurrentDate(days) {
@@ -870,9 +896,10 @@ export async function syncWithGitHub(onNeedSettings) {
     const pendingSet = new Set(state.pendingDates);
 
     // Parallelize initial read-only GitHub fetches for faster sync
-    const [remoteTags, remoteMetrics, remoteLoc, remoteUi, remoteWorkouts] = await Promise.all([
+    const [remoteTags, remoteMetrics, remoteNotes, remoteLoc, remoteUi, remoteWorkouts] = await Promise.all([
       ghGet(config, "manual_tags.csv"),
       ghGet(config, "manual_metrics.csv"),
+      ghGet(config, "manual_notes.csv"),
       ghGet(config, "daily_location.csv"),
       ghGet(config, "ui_config.json"),
       ghGet(config, "workout_log.json"),
@@ -958,6 +985,33 @@ export async function syncWithGitHub(onNeedSettings) {
     }
     state.metricsByDate = mergedMetrics;
 
+    // Merge & sync optional 1-line daily notes (manual_notes.csv)
+    const pendingNoteSet = new Set(Array.isArray(state.pendingNoteDates) ? state.pendingNoteDates : []);
+    const mergedNotes = {};
+    if (remoteNotes && remoteNotes.content.trim()) {
+      remoteNotes.content.trim().split(/\r?\n/).slice(1).forEach((line) => {
+        if (!line.trim()) return;
+        const [d, note = ""] = parseCSVLine(line);
+        const ds = String(d || "").trim().slice(0, 10);
+        const cleanNote = String(note || "").trim();
+        if (ds && cleanNote) mergedNotes[ds] = cleanNote;
+      });
+    }
+    pendingNoteSet.forEach((d) => {
+      const localNote = state.notesByDate && state.notesByDate[d] ? String(state.notesByDate[d]).trim() : "";
+      if (localNote) mergedNotes[d] = localNote;
+      else delete mergedNotes[d];
+    });
+    if (pendingNoteSet.size > 0) {
+      const lines = ["date,note"];
+      Object.keys(mergedNotes).sort().forEach((d) => {
+        lines.push(`${d},${escapeCSVCell(mergedNotes[d])}`);
+      });
+      await ghPut(config, "manual_notes.csv", lines.join("\n") + "\n", remoteNotes ? remoteNotes.sha : null, "Update manual_notes.csv from tracker UI");
+    }
+    state.notesByDate = mergedNotes;
+    state.pendingNoteDates = [];
+
     const mergedLocs = {};
     if (remoteLoc.content.trim()) {
       remoteLoc.content.trim().split(/\r?\n/).slice(1).forEach((line) => {
@@ -997,6 +1051,7 @@ export async function syncWithGitHub(onNeedSettings) {
       const payload = JSON.stringify({
         categories: state.categories,
         tagCategories: state.tagCategories,
+        tagRoles: state.tagRoles || {},
         knownMetrics: state.knownMetrics,
         metricConfig: state.metricConfig,
         goals: state.goals,
@@ -1019,6 +1074,7 @@ export async function syncWithGitHub(onNeedSettings) {
         const parsed = JSON.parse(remoteUi.content);
         if (Array.isArray(parsed.categories)) state.categories = parsed.categories;
         if (parsed.tagCategories && typeof parsed.tagCategories === "object") state.tagCategories = parsed.tagCategories;
+        if (parsed.tagRoles && typeof parsed.tagRoles === "object") state.tagRoles = parsed.tagRoles;
         if (Array.isArray(parsed.knownMetrics) && parsed.knownMetrics.length) {
           const inDataM = new Set();
           Object.values(state.metricsByDate || {}).forEach((o) => Object.keys(o || {}).forEach((k) => inDataM.add(k)));
@@ -1109,7 +1165,7 @@ export async function forceSyncAllSources(onStatus) {
   if (!navigator.onLine) return { ok: false, msg: "Offline — reconnect to trigger cloud sync." };
 
   onStatus("Pushing local changes & triggering Garmin + Weather sync…");
-  if (state.pendingDates.length || state.pendingLocationDates.length || state.configPending) {
+  if (hasPendingChanges() > 0) {
     await syncWithGitHub();
   }
   const prevTs = state.syncStatus ? state.syncStatus.generated_at : null;
@@ -1331,7 +1387,7 @@ export async function forceAIRefresh(scope = "all", onStatus = null) {
 
   const emit = (m) => { if (onStatus) onStatus(m); };
   emit(`Triggering ${scopeLabel} refresh on GitHub Actions…`);
-  if (state.pendingDates.length || state.pendingLocationDates.length || state.configPending) {
+  if (hasPendingChanges() > 0) {
     await syncWithGitHub();
   }
   const prevGen = state.insightsData ? state.insightsData.generated_at : null;
@@ -1477,6 +1533,7 @@ export async function exportFullBackupZip(overrideCfg) {
     "garmin_activities.csv",
     "manual_metrics.csv",
     "manual_tags.csv",
+    "manual_notes.csv",
     "ui_config.json",
     "workout_log.json",
     "insights_data.json"

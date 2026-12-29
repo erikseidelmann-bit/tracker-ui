@@ -1569,3 +1569,106 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
   padding: 8px 10px; border-radius: 9px;
   background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(51, 65, 85, 0.6);
 }
+
+/* Phase B: Header Pending Sync Pill, Zero Quick-Tap, Daily Note, Tag Roles & 5-Pillar Balance */
+.status-pill.pending-sync {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fde68a;
+  font-weight: 700;
+}
+.zero-tap-btn {
+  min-width: 30px; height: 34px; padding: 0 7px;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.55); color: var(--muted);
+  font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.zero-tap-btn.active {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+.daily-note-section {
+  margin: 12px 0 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.daily-note-lbl {
+  font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 6px;
+}
+.daily-note-section input {
+  width: 100%; box-sizing: border-box;
+  font-size: 12.5px; padding: 8px 10px;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--text);
+}
+.tag-role-btn { font-size: 10.5px; font-weight: 700; padding: 3px 6px; }
+.tag-role-btn.role-build { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+.tag-role-btn.role-limit { border-color: rgba(249, 115, 22, 0.45); color: #fdba74; }
+.tag-role-btn.role-context { border-color: rgba(148, 163, 184, 0.35); color: #cbd5e1; }
+
+.balance-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.balance-head {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 9px; gap: 8px;
+}
+.balance-title { font-size: 13px; font-weight: 700; color: var(--text); }
+.balance-sub { font-size: 11px; color: var(--muted); }
+.balance-grid {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
+}
+.balance-tile {
+  padding: 7px 4px; border-radius: 10px; text-align: center;
+  background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(51, 65, 85, 0.55);
+}
+.balance-tile.tier-green { border-color: rgba(34, 197, 94, 0.42); }
+.balance-tile.tier-yellow { border-color: rgba(245, 158, 11, 0.42); }
+.balance-tile.tier-red { border-color: rgba(239, 68, 68, 0.42); }
+.balance-ico { font-size: 14px; line-height: 1.1; }
+.balance-score { font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px; }
+.balance-lbl { font-size: 9.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.balance-delta { font-size: 9.5px; font-weight: 700; margin-top: 1px; }
+.balance-delta.up { color: #86efac; }
+.balance-delta.down { color: #fdba74; }
+.balance-delta.flat { color: #94a3b8; }
+.balance-drawer {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid rgba(51, 65, 85, 0.65);
+  cursor: default;
+}
+.balance-diag-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.balance-diag-row {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; color: var(--text);
+}
+.balance-diag-note { color: var(--muted); text-align: right; }
+.balance-habits-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;
+}
+.balance-habit-col {
+  padding: 7px 8px; border-radius: 9px;
+  background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(51, 65, 85, 0.55);
+}
+.balance-habit-hdr { font-size: 11px; font-weight: 700; margin-bottom: 5px; }
+.balance-habit-hdr.up { color: #86efac; }
+.balance-habit-hdr.down { color: #fdba74; }
+.balance-habit-item {
+  display: flex; justify-content: space-between; gap: 6px;
+  font-size: 11px; color: var(--text); padding: 2px 0;
+}
+.balance-recomp-strip {
+  padding: 7px 9px; border-radius: 9px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 11.5px; color: #e0f2fe;
+  display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between;
+}

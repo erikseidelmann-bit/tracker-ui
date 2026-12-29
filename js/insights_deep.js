@@ -160,25 +160,33 @@ export function renderDoseResponseCard(ins, activeIdx = 0) {
     <button class="pill-tab ${i === idx ? "active" : ""}" data-cliff-idx="${i}">${d.predictor_label} → ${d.outcome_label}</button>
   `).join("");
 
+  const isDelta = Boolean(cur.use_delta || String(cur.unit || "").includes("Δ"));
   const vals = cur.buckets.map((b) => b.mean).filter((v) => v !== null);
-  const minV = Math.min(...vals), maxV = Math.max(...vals);
+  const minV = isDelta ? Math.min(...vals, 0) : Math.min(...vals);
+  const maxV = isDelta ? Math.max(...vals, 0) : Math.max(...vals);
   const span = Math.max(maxV - minV, 0.1);
-  const bestV = cur.higher_better ? maxV : minV;
-  const worstV = cur.higher_better ? minV : maxV;
+  const bestV = cur.higher_better ? Math.max(...vals) : Math.min(...vals);
+  const worstV = cur.higher_better ? Math.min(...vals) : Math.max(...vals);
+  const fmtSigned = (v) => `${v > 0 ? "+" : ""}${Math.round(v * 10) / 10}`;
+  const zeroLineHtml = isDelta
+    ? `<div style="position:absolute; left:0; right:0; bottom:${(12 + ((0 - minV) / span) * 80).toFixed(1)}%; border-top:1px dashed rgba(248,250,252,0.35); pointer-events:none;"></div>`
+    : "";
 
   const bars = cur.buckets.map((b) => {
     const has = b.mean !== null;
-    const hPct = has ? (24 + ((b.mean - minV) / span) * 72) : 6;
+    const hPct = has ? (isDelta ? (12 + ((b.mean - minV) / span) * 80) : (24 + ((b.mean - minV) / span) * 72)) : 6;
     let tier = "info";
     if (has) {
       if (b.mean === bestV) tier = "green";
       else if (b.mean === worstV) tier = "red";
       else tier = "yellow";
     }
+    const lblVal = has ? (isDelta ? fmtSigned(b.mean) : fmtNum(b.mean, "")) : "";
+    const tipVal = has ? (isDelta ? `${fmtSigned(b.mean)} ${cur.unit}` : fmtNum(b.mean, cur.unit)) : "No data";
     return `
-      <div class="bar-slot" title="${b.label}: ${has ? fmtNum(b.mean, cur.unit) : "No data"} (n=${b.n})">
+      <div class="bar-slot" title="${b.label}: ${tipVal} (n=${b.n})">
         <div class="bar-fill tier-${has ? tier : "none"}" style="height:${hPct.toFixed(1)}%">
-          ${has ? `<span class="bar-val-float">${fmtNum(b.mean, "")}</span>` : ""}
+          ${has ? `<span class="bar-val-float">${lblVal}</span>` : ""}
         </div>
       </div>
     `;
@@ -196,7 +204,7 @@ export function renderDoseResponseCard(ins, activeIdx = 0) {
         <span class="ins-tag ${cur.insight_type === "Sweet Spot" ? "ok" : "warn"}">${cur.insight_type}</span>
       </div>
       <div class="pill-tabs" style="margin-bottom:10px; min-height:34px;">${tabs}</div>
-      <div class="bar-plot-area" style="height:98px;">${bars}</div>
+      <div class="bar-plot-area" style="height:98px; position:relative;">${zeroLineHtml}${bars}</div>
       <div class="bar-axis-row" style="align-items:flex-start;">${axis}</div>
     </div>
   `;
@@ -464,6 +472,11 @@ export function renderForecasterCard(ins, sliderState) {
     `;
   }).join("");
 
+  const lockedList = Array.isArray(fc.locked_targets) ? fc.locked_targets : [];
+  const lockedNote = lockedList.length
+    ? `<div class="source-sub" style="margin-top:6px; font-size:11px; opacity:0.8;">Locked until CV R² ≥ 15%: ${lockedList.map((lt) => `${lt.label} (${Math.round((lt.cv_r2 || 0) * 100)}%)`).join(", ")}</div>`
+    : "";
+
   const inactiveNote = inactiveLabels.length
     ? `<div class="source-sub" style="margin-top:8px; font-size:11px; opacity:0.8;">Waiting for more logged variance to enter model: ${inactiveLabels.join(", ")}</div>`
     : "";
@@ -482,6 +495,7 @@ export function renderForecasterCard(ins, sliderState) {
       </div>
       ${slidersHtml}
       ${inactiveNote}
+      ${lockedNote}
     </div>
   `;
 }
