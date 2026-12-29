@@ -22,8 +22,8 @@ const HOME_EQUIPMENT_LIST = [
   "resistance band",
   "hangboard",
 ];
-const PERMANENT_CONSTRAINTS = [
-  "No jumping or plyometric impact exercises (no jumping jacks, jump squats, jump lunges, box jumps, or burpees with jumps). Controlled squats, lunges, split squats, and step-ups are fine.",
+const HOME_EQUIPMENT_CONSTRAINTS = [
+  "No jumping or plyometric impact exercises for any indoor/living-room home-equipment movements (no jumping jacks, jump squats, jump lunges, box jumps, or burpees with jumps). Controlled squats, lunges, split squats, and step-ups are fine.",
 ];
 const SETTINGS_STORAGE_KEY = "coach_selected_settings";
 const DEFAULT_SETTINGS = ["Home Equipment", "Outdoor Cardio", "Mobility"];
@@ -157,10 +157,15 @@ function buildCoachContext() {
     user_request: {
       time_budget: selTime,
       available_settings: Array.from(selSettings),
-      home_equipment_inventory: (selSettings.has("Home Equipment") || selSettings.has("Indoor Bodyweight"))
+      home_equipment_inventory: selSettings.has("Home Equipment")
         ? HOME_EQUIPMENT_LIST
         : undefined,
-      permanent_constraints: PERMANENT_CONSTRAINTS,
+      home_equipment_constraints: selSettings.has("Home Equipment")
+        ? HOME_EQUIPMENT_CONSTRAINTS
+        : undefined,
+      bodyweight_only_note: (selSettings.has("Indoor Bodyweight") && !selSettings.has("Home Equipment"))
+        ? "Zero equipment — must be doable anywhere (e.g., hotel room or park) with no dumbbells, bands, or hangboard."
+        : undefined,
       effort_preference: selEffort,
       constraints_and_focus: constraintsText.trim() || "None specified",
     },
@@ -217,7 +222,9 @@ async function generateWorkout() {
       "Respect the user's time budget, effort preference, and any injury/joint constraints strictly. " +
       "`available_settings` lists ALL environments and modalities the user currently has access to — choose the single best option OR blend them into one cohesive routine (e.g., outdoor cardio + mobility, or hangboard + dumbbell strength + stretches) based on readiness, weather, recent training fatigue, and time budget. " +
       "When `home_equipment_inventory` is provided, ONLY prescribe home exercises that use that gear (bodyweight exercises & stretches, dumbbell set, resistance band, hangboard) — do not assume barbells, machines, pull-up bars, or kettlebells unless Full Gym is selected. " +
-      "STRICT NO-JUMPING RULE: NEVER prescribe any jumping or high-impact plyometric movements (no jumping jacks, jump squats, jump lunges, box jumps, or jump burpees). Controlled squats, lunges, split squats, and step-ups are fine. " +
+      "When `home_equipment_constraints` is provided (Home Equipment selected), strictly follow the LIVING-ROOM NO-JUMPING RULE for all indoor home-equipment movements (no jumping jacks, jump squats, jump lunges, box jumps, or jump burpees; controlled squats, lunges, split squats, and step-ups are fine). " +
+      "When `bodyweight_only_note` is provided (Indoor Bodyweight without Home Equipment), prescribe strictly ZERO-EQUIPMENT exercises doable anywhere (park, hotel room) — do NOT assume dumbbells, resistance bands, hangboard, or gym gear. " +
+      "When `home_equipment_constraints` is NOT provided (or for outdoor/gym portions when multiple settings are toggled), jumping/plyometric exercises are allowed where appropriate. " +
       "Look closely at `weather_planner_7d` — if tomorrow or the next day is a prime outdoor/push/ski-touring window, avoid thrashing legs today. " +
       "Look at BOTH `garmin_activities_21d` and `coach_logged_workouts_21d` (for muscular fatigue Garmin HR misses). " +
       "Use `core_verdict`, `ai_dossier`, and `personal_goals` to tailor exercise selection. " +
@@ -442,8 +449,10 @@ export function renderCoachTab() {
   `;
 
   const homeGearNote = selSettings.has("Home Equipment")
-    ? `<div class="source-sub" style="margin:-4px 0 10px; font-size:11px;">Home gear: Bodyweight/stretches, dumbbells, resistance band, hangboard · No jumping</div>`
-    : `<div class="source-sub" style="margin:-4px 0 10px; font-size:11px;">Permanent rule: No jumping exercises (squats &amp; lunges OK)</div>`;
+    ? `<div class="source-sub" style="margin:-4px 0 10px; font-size:11px;">Home gear: Bodyweight/stretches, dumbbells, resistance band, hangboard · No jumping at home</div>`
+    : (selSettings.has("Indoor Bodyweight")
+      ? `<div class="source-sub" style="margin:-4px 0 10px; font-size:11px;">Bodyweight only: zero equipment (hotel room / park friendly)</div>`
+      : "");
 
   const builderCard = `
     <div class="w2-card">
