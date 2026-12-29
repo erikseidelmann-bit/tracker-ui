@@ -374,9 +374,9 @@ function renderPhysioDriftStrip(selDate) {
   const checks = [
     { key: "hrv", label: "HRV", dir: "gte", unit: "ms", pctMode: true, minAbs: 2.5 },
     { key: "rhr", label: "RHR", dir: "lte", unit: "bpm", pctMode: false, minAbs: 1.5 },
-    { key: "sleep_stress", label: "Sleep Stress", dir: "lte", unit: "", pctMode: true, minAbs: 2.0 },
-    { key: "resp_rate", label: "Resp", dir: "lte", unit: "rpm", pctMode: false, minAbs: 0.4 },
-    { key: "spo2", label: "SpO2", dir: "gte", unit: "%", pctMode: false, minAbs: 0.6 },
+    { key: "sleep_avg_stress", label: "Sleep Stress", dir: "lte", unit: "", pctMode: true, minAbs: 2.0 },
+    { key: "sleep_avg_resp", label: "Resp", dir: "lte", unit: "rpm", pctMode: false, minAbs: 0.4 },
+    { key: "sleep_avg_spo2", label: "SpO2", dir: "gte", unit: "%", pctMode: false, minAbs: 0.6 },
   ];
   const recentDates = [ovShiftDateStr(selDate, -2), ovShiftDateStr(selDate, -1), selDate];
   const recentDays = recentDates.map((d) => getMergedDay(d));

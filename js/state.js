@@ -98,6 +98,8 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   pendingMetricRenames: [],
   chartPresets: [],
   experiments: [],
+  workoutLog: [],
+  pendingWorkouts: [],
   metricsByDate: {},
   tagsByDate: {},
   locationsByDate: {},
@@ -192,6 +194,8 @@ export function normalizeConfig() {
   state.personalGoals = Array.isArray(state.personalGoals) ? state.personalGoals.map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4) : [];
   if (!Array.isArray(state.chartPresets)) state.chartPresets = [];
   if (!Array.isArray(state.experiments)) state.experiments = [];
+  if (!Array.isArray(state.workoutLog)) state.workoutLog = [];
+  if (!Array.isArray(state.pendingWorkouts)) state.pendingWorkouts = [];
   if (!state.locationsByDate || typeof state.locationsByDate !== "object") state.locationsByDate = {};
   if (!state.weatherByDate || typeof state.weatherByDate !== "object") state.weatherByDate = {};
   if (!Array.isArray(state.pendingDates)) state.pendingDates = [];
@@ -865,7 +869,15 @@ export async function syncWithGitHub(onNeedSettings) {
   try {
     const pendingSet = new Set(state.pendingDates);
 
-    const remoteTags = await ghGet(config, "manual_tags.csv");
+    // Parallelize initial read-only GitHub fetches for faster sync
+    const [remoteTags, remoteMetrics, remoteLoc, remoteUi, remoteWorkouts] = await Promise.all([
+      ghGet(config, "manual_tags.csv"),
+      ghGet(config, "manual_metrics.csv"),
+      ghGet(config, "daily_location.csv"),
+      ghGet(config, "ui_config.json"),
+      ghGet(config, "workout_log.json"),
+    ]);
+
     const tagRenames = Array.isArray(state.pendingTagRenames) ? state.pendingTagRenames.slice() : [];
     const mergedTags = {};
     if (remoteTags.content.trim()) {
@@ -903,7 +915,6 @@ export async function syncWithGitHub(onNeedSettings) {
     state.tagsByDate = mergedTags;
     state.knownTags.sort();
 
-    const remoteMetrics = await ghGet(config, "manual_metrics.csv");
     const metricRenames = Array.isArray(state.pendingMetricRenames) ? state.pendingMetricRenames.slice() : [];
     const mergedMetrics = {};
     if (remoteMetrics.content.trim()) {
@@ -947,7 +958,6 @@ export async function syncWithGitHub(onNeedSettings) {
     }
     state.metricsByDate = mergedMetrics;
 
-    const remoteLoc = await ghGet(config, "daily_location.csv");
     const mergedLocs = {};
     if (remoteLoc.content.trim()) {
       remoteLoc.content.trim().split(/\r?\n/).slice(1).forEach((line) => {
@@ -983,7 +993,6 @@ export async function syncWithGitHub(onNeedSettings) {
     state.locationsByDate = mergedLocs;
     state.pendingLocationDates = [];
 
-    const remoteUi = await ghGet(config, "ui_config.json");
     if (state.configPending) {
       const payload = JSON.stringify({
         categories: state.categories,
@@ -1038,6 +1047,46 @@ export async function syncWithGitHub(onNeedSettings) {
         if (Array.isArray(parsed.archivedMetrics)) state.archivedMetrics = parsed.archivedMetrics;
       } catch (_) {}
     }
+
+    // Merge & sync offline-first AI Coach workout_log.json
+    const remoteWlList = (() => {
+      if (!remoteWorkouts || !remoteWorkouts.content.trim()) return [];
+      try {
+        const parsed = JSON.parse(remoteWorkouts.content);
+        return Array.isArray(parsed) ? parsed : (Array.isArray(parsed.workouts) ? parsed.workouts : []);
+      } catch (_) {
+        return [];
+      }
+    })();
+    const wlMap = new Map();
+    remoteWlList.forEach((w) => { if (w && w.id) wlMap.set(w.id, w); });
+    const pendingWl = Array.isArray(state.pendingWorkouts) ? state.pendingWorkouts : [];
+    let wlChanged = false;
+    pendingWl.forEach((item) => {
+      if (typeof item === "object" && item && item.id) {
+        if (item._deleted) {
+          if (wlMap.delete(item.id)) wlChanged = true;
+        } else {
+          wlMap.set(item.id, item);
+          wlChanged = true;
+        }
+      }
+    });
+    const mergedWl = Array.from(wlMap.values()).sort((a, b) =>
+      String(a.date || "").localeCompare(String(b.date || "")) ||
+      String(a.created_at || "").localeCompare(String(b.created_at || ""))
+    );
+    if (wlChanged) {
+      await ghPut(
+        config,
+        "workout_log.json",
+        JSON.stringify({ version: 1, workouts: mergedWl }, null, 2) + "\n",
+        remoteWorkouts ? remoteWorkouts.sha : null,
+        "Update workout_log.json from Coach tab"
+      );
+    }
+    state.workoutLog = mergedWl;
+    state.pendingWorkouts = [];
 
     await refreshCloudArtifacts();
 
@@ -1098,6 +1147,27 @@ export function deleteExperiment(id) {
   if (!Array.isArray(state.experiments)) return;
   state.experiments = state.experiments.filter((e) => e.id !== id);
   markConfigPending();
+}
+
+/* --- AI Fitness Coach Workout Log (offline-first queue -> workout_log.json) --- */
+export function logCoachWorkout(entry) {
+  if (!entry || !entry.id) return;
+  if (!Array.isArray(state.workoutLog)) state.workoutLog = [];
+  if (!Array.isArray(state.pendingWorkouts)) state.pendingWorkouts = [];
+  state.workoutLog = state.workoutLog.filter((w) => w.id !== entry.id).concat(entry);
+  state.pendingWorkouts = state.pendingWorkouts.filter((w) => w.id !== entry.id).concat(entry);
+  saveState();
+  notify();
+}
+
+export function deleteCoachWorkout(id) {
+  if (!id) return;
+  if (!Array.isArray(state.workoutLog)) state.workoutLog = [];
+  if (!Array.isArray(state.pendingWorkouts)) state.pendingWorkouts = [];
+  state.workoutLog = state.workoutLog.filter((w) => w.id !== id);
+  state.pendingWorkouts = state.pendingWorkouts.filter((w) => w.id !== id).concat({ id, _deleted: true });
+  saveState();
+  notify();
 }
 
 
@@ -1408,6 +1478,7 @@ export async function exportFullBackupZip(overrideCfg) {
     "manual_metrics.csv",
     "manual_tags.csv",
     "ui_config.json",
+    "workout_log.json",
     "insights_data.json"
   ];
   const fetched = await Promise.all(paths.map(async (p) => {

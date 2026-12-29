@@ -1,13 +1,12 @@
 import { state, localDateStr, getMergedDay } from "./state.js";
+import { getGeminiApiKey, setGeminiApiKey, callGeminiDirect } from "./gemini_client.js";
+import { shiftDateStr, escapeHtml, renderMarkdownLite } from "./utils.js";
 
-const GEMINI_KEY_STORAGE = "tracker_gemini_key";
-const MODEL_CHAINS = {
-  deep: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
-  fast: ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"],
-};
+export { getGeminiApiKey, setGeminiApiKey };
+
 const STARTER_PROMPTS = [
   "Why did my HRV or recovery dip recently?",
-  "How does my sleep this week compare to the last 4 weeks?",
+  "Are there any multi-day delayed patterns affecting my sleep?",
   "What's the biggest bottleneck for my current goals?",
   "What do my highest-energy days have in common?",
 ];
@@ -16,24 +15,6 @@ let chatHistory = [];   // [{ role: "user"|"model", text, model? }]
 let chatMode = "deep";  // "deep" | "fast"
 let chatBusy = false;
 let initialized = false;
-
-export function getGeminiApiKey() {
-  try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); } catch (_) { return ""; }
-}
-
-export function setGeminiApiKey(key) {
-  try {
-    const clean = String(key || "").trim();
-    if (clean) localStorage.setItem(GEMINI_KEY_STORAGE, clean);
-    else localStorage.removeItem(GEMINI_KEY_STORAGE);
-  } catch (_) {}
-}
-
-function shiftDate(dateStr, deltaDays) {
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const dt = new Date(y, m - 1, d + deltaDays);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-}
 
 function round1(v) {
   if (v === null || v === undefined || v === "" || isNaN(Number(v))) return undefined;
@@ -53,14 +34,26 @@ function avgArr(arr, digits = 1) {
   return Math.round(m * f) / f;
 }
 
+function extractDayTags(day, ds) {
+  const out = new Set();
+  if (day && Array.isArray(day.tags)) day.tags.forEach((t) => { if (t) out.add(String(t)); });
+  const localTags = state.tagsByDate && state.tagsByDate[ds];
+  if (Array.isArray(localTags)) localTags.forEach((t) => { if (t) out.add(String(t)); });
+  const v = (day && day.v) || {};
+  Object.keys(v).forEach((k) => {
+    if (k.startsWith("tag_") && Number(v[k]) >= 1) out.add(k.slice(4));
+  });
+  return Array.from(out).sort();
+}
+
 function buildCompactDataContext() {
   const today = localDateStr(0);
   const ins = state.insightsData || {};
 
-  // 1. Compact 45-day daily log (live-merged with unsynced local edits)
+  // 1. Compact 45-day daily log (live-merged with unsynced local edits & historical tag_* flags)
   const daily45 = [];
   for (let i = 44; i >= 0; i--) {
-    const ds = shiftDate(today, -i);
+    const ds = shiftDateStr(today, -i);
     const day = getMergedDay(ds);
     const v = (day && day.v) || {};
     const meta = (day && day.meta) || {};
@@ -85,10 +78,12 @@ function buildCompactDataContext() {
     set("wt", round1(v.manual_weight ?? v.weight));
     set("mood", round1(v.mood));
     set("nrg", round1(v.energy));
+    set("focus", round1(v.manual_focus ?? v.focus));
     set("sun", round1(v.sunshine_hours));
     set("city", meta.city || undefined);
 
-    if (day && Array.isArray(day.tags) && day.tags.length) row.tags = day.tags;
+    const tags = extractDayTags(day, ds);
+    if (tags.length) row.tags = tags;
     if (day && Array.isArray(day.activities) && day.activities.length) {
       row.wk = day.activities.map((a) => `${a.name}${a.duration_min ? ` ${Math.round(a.duration_min)}m` : ""}`);
     }
@@ -98,13 +93,13 @@ function buildCompactDataContext() {
   // 2. Compact 14-week weekly rollups across up to 98 days
   const weekBuckets = new Map();
   for (let i = 97; i >= 0; i--) {
-    const ds = shiftDate(today, -i);
+    const ds = shiftDateStr(today, -i);
     const day = getMergedDay(ds);
     const v = (day && day.v) || {};
     const [y, m, d] = ds.split("-").map(Number);
     const dt = new Date(y, m - 1, d);
     const monOffset = (dt.getDay() + 6) % 7;
-    const wkStart = shiftDate(ds, -monOffset);
+    const wkStart = shiftDateStr(ds, -monOffset);
     if (!weekBuckets.has(wkStart)) {
       weekBuckets.set(wkStart, {
         wk: wkStart, slp: [], hrv: [], rhr: [], steps: [], act: [],
@@ -149,68 +144,51 @@ function buildCompactDataContext() {
       return o;
     });
 
-  // 3. Key verified analytics from insights_data.json
+  // 3. Verified analytics + Mastermind brain (core_verdict, ai_dossier, streak_correlations, regime_shifts.items)
   const watchlist = (ins.watchlist || []).slice(0, 8).map((w) => ({
     title: w.title, severity: w.severity, detail: w.detail,
   }));
-  const correlations = (ins.correlations || []).slice(0, 10).map((c) => ({
+  const correlations = (ins.correlations || []).slice(0, 12).map((c) => ({
     headline: c.headline, window: c.window_label, r: c.r, n: c.n, detail: c.detail,
   }));
-  const shifts = ((ins.regime_shifts && ins.regime_shifts.shifts) || []).slice(0, 6).map((s) => ({
-    metric: s.label, date: s.shift_date, before: s.before_mean, after: s.after_mean, pct: s.pct_change,
+  const streakCorrs = (ins.streak_correlations || []).slice(0, 6).map((c) => ({
+    headline: c.headline, window: c.window_label, r: c.r, n: c.n, detail: c.detail,
   }));
+  const rawShifts = (ins.regime_shifts && (ins.regime_shifts.items || ins.regime_shifts.shifts)) || [];
+  const shifts = rawShifts.slice(0, 6).map((s) => ({
+    metric: s.label, date: s.date || s.shift_date, before: s.before ?? s.before_mean, after: s.after ?? s.after_mean, delta: s.delta_text || s.pct_change,
+  }));
+  const coachWorkouts = Array.isArray(state.workoutLog)
+    ? state.workoutLog.slice(-12).map((w) => ({
+        date: w.date, title: w.title, mins: w.duration_min, setting: w.setting, rpe: w.rpe, muscles: w.muscle_groups,
+      }))
+    : [];
   const goals = Array.isArray(state.personalGoals) ? state.personalGoals.filter(Boolean).slice(0, 6) : [];
-  const goalsCfg = state.goals || {};
 
   return {
     as_of_local_date: today,
     personal_goals: goals,
-    numeric_targets: goalsCfg,
+    numeric_targets: state.goals || {},
+    core_verdict: ins.core_verdict || null,
+    ai_dossier: ins.ai_dossier || null,
     latest_coach: ins.daily_nudge ? { date: ins.daily_nudge.as_of_date, message: ins.daily_nudge.message } : null,
     active_watchlist: watchlist,
     top_correlations: correlations,
+    multi_day_streak_lags: streakCorrs,
     regime_shifts: shifts,
+    coach_logged_workouts: coachWorkouts,
     weekly_summary_14w: weekly14,
     daily_log_45d: daily45,
   };
 }
 
-function escapeHtml(s) {
-  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function renderMarkdownLite(raw) {
-  const safe = escapeHtml(raw);
-  const lines = safe.split(/\r?\n/);
-  let html = "";
-  let inList = false;
-  for (const line of lines) {
-    const m = line.match(/^\s*[-*•]\s+(.*)$/);
-    const formatted = (m ? m[1] : line)
-      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(/`([^`]+)`/g, "<code>$1</code>");
-    if (m) {
-      if (!inList) { html += '<ul class="ask-ul">'; inList = true; }
-      html += `<li>${formatted}</li>`;
-    } else {
-      if (inList) { html += "</ul>"; inList = false; }
-      if (formatted.trim()) html += `<p class="ask-p">${formatted}</p>`;
-    }
-  }
-  if (inList) html += "</ul>";
-  return html || `<p class="ask-p">${safe}</p>`;
-}
-
 async function queryGeminiChat(userText, onStatus) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) throw new Error("Add your Gemini API key below (or in Settings) first.");
-  if (!navigator.onLine) throw new Error("You are offline — reconnect to chat with your data.");
-
   const ctx = buildCompactDataContext();
   const sysInst =
-    "You are a candid, data-grounded personal health analyst answering questions about the user's own tracked health, Garmin, Cronometer, weather, and habit data. " +
+    "You are a candid, data-grounded personal health analyst answering questions about the user's own tracked health, Garmin, Cronometer, weather, strength workouts, and habit data. " +
+    "You share one brain with the user's morning Mastermind AI via `core_verdict` and `ai_dossier`. " +
     "Ground every number, date, and trend strictly in the JSON dataset provided in context. Never invent missing dates or stats; if data is sparse or missing, say so plainly. " +
-    "Synthesize cross-signal patterns (sleep, HRV, RHR, workouts, nutrition, alcohol, travel, mood/energy) concisely in plain conversational prose or tight bullets.\n\n" +
+    "Synthesize cross-signal and multi-day delayed patterns (sleep, HRV, RHR, workouts, coach_logged_workouts, nutrition, alcohol, travel, mood/energy) concisely in plain conversational prose or tight bullets.\n\n" +
     `<user_health_dataset>\n${JSON.stringify(ctx)}\n</user_health_dataset>`;
 
   const priorTurns = chatHistory.slice(-10).map((m) => ({
@@ -219,50 +197,14 @@ async function queryGeminiChat(userText, onStatus) {
   }));
   priorTurns.push({ role: "user", parts: [{ text: userText }] });
 
-  const models = MODEL_CHAINS[chatMode] || MODEL_CHAINS.deep;
-  let lastErr = "Gemini request failed.";
-
-  for (let i = 0; i < models.length; i++) {
-    const model = models[i];
-    if (onStatus) onStatus(i === 0 ? `Analyzing with ${model}…` : `Busy — trying ${model}…`);
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const body = {
-      systemInstruction: { parts: [{ text: sysInst }] },
-      contents: priorTurns,
-      generationConfig: { temperature: 0.3, maxOutputTokens: 1536 },
-    };
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify(body),
-      });
-      if (res.status === 429 || res.status === 503 || res.status === 500) {
-        lastErr = `${model} temporarily unavailable (HTTP ${res.status}).`;
-        continue;
-      }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
-        if (res.status === 400 || res.status === 401 || res.status === 403) {
-          throw new Error(`API key error (${res.status}): ${msg}`);
-        }
-        lastErr = `${model}: ${msg}`;
-        continue;
-      }
-      const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-      const text = parts.filter((p) => p && !p.thought && p.text).map((p) => p.text).join("").trim();
-      if (!text) {
-        lastErr = `${model} returned an empty response.`;
-        continue;
-      }
-      return { text, model };
-    } catch (err) {
-      if (String(err.message || "").startsWith("API key error")) throw err;
-      lastErr = err.message || String(err);
-    }
-  }
-  throw new Error(lastErr);
+  return callGeminiDirect({
+    systemInstruction: sysInst,
+    contents: priorTurns,
+    mode: chatMode,
+    maxOutputTokens: 1536,
+    temperature: 0.3,
+    onStatus,
+  });
 }
 
 function ensureModalDom() {
@@ -275,7 +217,7 @@ function ensureModalDom() {
       <div class="ask-head">
         <div>
           <div class="ask-title">💬 Ask Your Data</div>
-          <div class="ask-sub">Live 45D daily + 14W trends + stats</div>
+          <div class="ask-sub">Shared Mastermind brain + 45D daily + 14W trends</div>
         </div>
         <div class="ask-head-actions">
           <div class="range-toggle ask-mode-toggle" title="Model tier">
@@ -288,7 +230,7 @@ function ensureModalDom() {
       </div>
 
       <div class="ask-key-bar hidden" id="askKeyBar">
-        <div class="ask-key-note">Paste your free <b>Google AI Studio Gemini key</b> (stored locally on this device only):</div>
+        <div class="ask-key-note">Paste your <b>Google AI Studio Gemini key</b> (stored locally on this device only):</div>
         <div class="ask-key-row">
           <input type="password" id="askInlineKeyInput" placeholder="AIza..." />
           <button type="button" class="organize-btn active" id="askInlineKeySave">Save</button>
@@ -356,7 +298,7 @@ function renderMessages() {
     ).join("");
     box.innerHTML = `
       <div class="ask-empty">
-        <div class="ask-empty-t">Ask anything about your last 45 days, 14-week trends, workouts, nutrition, or correlations.</div>
+        <div class="ask-empty-t">Ask anything about your last 45 days, 14-week trends, multi-day delayed effects, workouts, or nutrition.</div>
         <div class="ask-chips">${chips}</div>
       </div>
     `;

@@ -357,15 +357,18 @@ function renderCorrelationsSection(ins) {
   const activeCorrs = (ins.correlations || []).filter((c) => !isInsightDismissed(c.id));
   const dismissedList = Array.isArray(state.dismissedInsights) ? state.dismissedInsights : [];
   const filtered = activeCorrs.filter((c) => {
+    if (corrFilter === "streak") return Boolean(c.is_streak_lag || c.window_type === "streak_lag");
     if (corrFilter === "consistency") return Boolean(c.is_consistency);
-    if (corrFilter === "lagged") return !c.is_consistency && c.window_type !== "same_day";
+    if (corrFilter === "lagged") return !c.is_consistency && !c.is_streak_lag && c.window_type !== "same_day";
     if (corrFilter === "same_day") return c.window_type === "same_day";
     return true;
   });
 
+  const streakCnt = activeCorrs.filter((c) => c.is_streak_lag || c.window_type === "streak_lag").length;
   const filterBar = corrTab === "active"
     ? `<div class="pill-tabs" style="margin-bottom:10px; min-height:34px;">
          <button class="pill-tab ${corrFilter === "all" ? "active" : ""}" data-cfilt="all">All (${activeCorrs.length})</button>
+         ${streakCnt ? `<button class="pill-tab ${corrFilter === "streak" ? "active" : ""}" data-cfilt="streak">🔥 Multi-Day (${streakCnt})</button>` : ""}
          <button class="pill-tab ${corrFilter === "consistency" ? "active" : ""}" data-cfilt="consistency">🧠 7–21D</button>
          <button class="pill-tab ${corrFilter === "lagged" ? "active" : ""}" data-cfilt="lagged">⏱️ 1–3D Lag</button>
          <button class="pill-tab ${corrFilter === "same_day" ? "active" : ""}" data-cfilt="same_day">⚡ Same-Day</button>
@@ -375,8 +378,9 @@ function renderCorrelationsSection(ins) {
   let cardsHtml = "";
   if (corrTab === "active") {
     cardsHtml = filtered.length ? filtered.map((c) => {
-      const winCls = c.is_consistency ? "cons" : (c.window_type === "same_day" ? "same" : "lag");
-      const winIco = c.is_consistency ? "🧠" : (c.window_type === "same_day" ? "⚡" : "⏱️");
+      const isStreak = Boolean(c.is_streak_lag || c.window_type === "streak_lag");
+      const winCls = isStreak ? "streak" : (c.is_consistency ? "cons" : (c.window_type === "same_day" ? "same" : "lag"));
+      const winIco = isStreak ? "🔥" : (c.is_consistency ? "🧠" : (c.window_type === "same_day" ? "⚡" : "⏱️"));
       const confCls = c.confidence === "High" ? "hot" : (c.confidence === "Moderate" ? "period" : "");
       const homeTag = c.home_check === "holds" ? `<span class="ins-tag ok">Holds at home ✓</span>` : (c.home_check === "travel_confounded" ? `<span class="ins-tag warn">Travel-linked ⚠️</span>` : "");
       const gr = c.granger;
@@ -848,12 +852,12 @@ if (!window.__askDataDelegated) {
         if (act === "add_metric") {
           const b = document.getElementById("toggleAddMetricBtn") || document.getElementById("addMetricToggle");
           if (b && !b.classList.contains("active")) b.click();
-          const inp = document.getElementById("newMetricName");
+          const inp = document.getElementById("newMetricInput");
           if (inp && target) { inp.value = target; inp.dispatchEvent(new Event("input")); inp.focus(); }
         } else if (act === "add_tag") {
           const b = document.getElementById("toggleAddTagBtn") || document.getElementById("addTagToggle");
           if (b && !b.classList.contains("active")) b.click();
-          const inp = document.getElementById("newTagName");
+          const inp = document.getElementById("newTagInput");
           if (inp && target) { inp.value = target; inp.focus(); }
         }
         window.scrollTo({ top: 0, behavior: "smooth" });
