@@ -1,6 +1,6 @@
 import {
   state, localDateStr, formatShortDate, getMergedDay, isDateProtected,
-  logCoachWorkout, deleteCoachWorkout, computeTargetTripStatus, getUpcomingTravelList,
+  logCoachWorkout, deleteCoachWorkout, computeTargetTripStatus, getTargetEventsList, getUpcomingTravelList,
 } from "./state.js";
 import { evaluateReadinessModel } from "./modules.js";
 import { getGeminiApiKey, setGeminiApiKey, callGeminiDirect } from "./gemini_client.js";
@@ -183,7 +183,8 @@ function buildCoachContext() {
     core_verdict: ins.core_verdict || null,
     ai_dossier: ins.ai_dossier || null,
     personal_goals: Array.isArray(state.personalGoals) ? state.personalGoals.filter(Boolean).slice(0, 4) : [],
-    target_trip: computeTargetTripStatus(),
+    target_trip: getTargetEventsList()[0] || null,
+    target_events: getTargetEventsList(),
     upcoming_travel: getUpcomingTravelList(),
     weather_planner_7d: planner ? {
       city: planner.city,
@@ -229,7 +230,7 @@ async function generateWorkout() {
       "Look closely at `weather_planner_7d` — if tomorrow or the next day is a prime outdoor/push/ski-touring window, avoid thrashing legs today. " +
       "Look at BOTH `garmin_activities_21d` and `coach_logged_workouts_21d` (for muscular fatigue Garmin HR misses). " +
       "Use `core_verdict`, `ai_dossier`, and `personal_goals` to tailor exercise selection. " +
-      "If `target_trip` is present, decide yourself whether to build or taper (and how aggressively) based on the athlete's live readiness, HRV, 7D sleep bank, PMC Form, recent 21d load, and `daysOut` — there is no fixed preset taper. " +
+      "If `target_events` is present, decide yourself whether to build or taper (and how aggressively) based on the athlete's live readiness, HRV, 7D sleep bank, PMC Form, recent 21d load, and `daysOut`, balancing nearer vs. later events — there is no fixed preset taper. " +
       "If `upcoming_travel` is present, remember that during travel dates the athlete's ability to eat healthy and exercise is greatly reduced — if currently in a travel window (`in_progress`), keep workouts low-friction and realistic; if travel starts in 1–3 days, consider banking a higher-value session before departure. " +
       "Keep tone candid, upbeat, grounded, and data-backed. Write a crisp 2-sentence `rationale` tying the workout directly to vitals, recent training balance, weather, and goals. " +
       "Include realistic Warm-up (5–10m), Main Sets (with exact sets × reps or duration + RPE/HR zone), and Cooldown matching the time budget.";
@@ -409,12 +410,11 @@ export function renderCoachTab() {
       </div>
       <div class="coach-stat-pills">
         ${(() => {
-          const trip = computeTargetTripStatus();
+          const events = getTargetEventsList().slice(0, 2);
           const soonTrv = getUpcomingTravelList().find((t) => t.state === "in_progress" || (t.state === "upcoming" && t.daysUntilStart <= 3));
-          const chips = [];
-          if (trip) {
-            chips.push(`<span class="trip-phase-pill phase-base_build">🏔️ ${escapeHtml(trip.name)} · ${escapeHtml(trip.statusLabel)}</span>`);
-          }
+          const chips = events.map((trip) =>
+            `<span class="trip-phase-pill phase-base_build">🏔️ ${escapeHtml(trip.name)} · ${escapeHtml(trip.statusLabel)}</span>`
+          );
           if (soonTrv) {
             const trTxt = soonTrv.state === "in_progress" ? "In progress" : `in ${soonTrv.daysUntilStart}d`;
             chips.push(`<span class="travel-chip">✈️ ${escapeHtml(soonTrv.label)} · ${trTxt}</span>`);

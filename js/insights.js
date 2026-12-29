@@ -3,7 +3,7 @@ import { renderChartLabCard, bindChartLabHandlers, openInChartLab } from "./char
 import {
   state, appView, localDateStr, formatShortDate, formatRelativeTime,
   getCatalog, getCatalogMap, getMergedDay, setCurrentDate,
-  dismissInsight, restoreInsight, isInsightDismissed, evaluateItemForDay, getBaselineStats, forceAIRefresh, computeTargetTripStatus, getUpcomingTravelList
+  dismissInsight, restoreInsight, isInsightDismissed, evaluateItemForDay, getBaselineStats, forceAIRefresh, computeTargetTripStatus, getTargetEventsList, getUpcomingTravelList
 } from "./state.js";
 import {
   renderPartialDriversCard, renderSynergiesCard, renderDoseResponseCard,
@@ -236,21 +236,28 @@ function renderExercisePlannerCard(ins) {
 
   const isAI = pl.source === "ai";
   const rd = pl.readiness || {};
-  const trip = computeTargetTripStatus() || (ins.target_trip ? {
-    name: ins.target_trip.name,
-    date: ins.target_trip.date,
-    daysOut: ins.target_trip.days_out,
-    statusLabel: ins.target_trip.status_label || (ins.target_trip.days_out === 0 ? "Event Day" : `T-${ins.target_trip.days_out}d`),
-  } : null);
+  const localEvs = getTargetEventsList();
+  const insEvs = Array.isArray(ins.target_events) && ins.target_events.length
+    ? ins.target_events.map((e) => ({
+        name: e.name,
+        date: e.date,
+        daysOut: e.days_out,
+        statusLabel: e.status_label || (e.days_out === 0 ? "Event Day" : `T-${e.days_out}d`),
+      }))
+    : (ins.target_trip ? [{
+        name: ins.target_trip.name,
+        date: ins.target_trip.date,
+        daysOut: ins.target_trip.days_out,
+        statusLabel: ins.target_trip.status_label || (ins.target_trip.days_out === 0 ? "Event Day" : `T-${ins.target_trip.days_out}d`),
+      }] : []);
+  const shownEvs = (localEvs.length ? localEvs : insEvs).slice(0, 3);
   const trvList = getUpcomingTravelList();
   const nearTrv = trvList.filter((t) => t.daysUntilStart <= 7 && t.daysUntilEnd >= 0);
   const tripLine = [
-    trip
-      ? `<div class="trip-preview-pill" style="margin-bottom:6px;">
-           <span>🏔️ <b>${String(trip.name || "").replace(/</g, "&lt;")}</b> · ${trip.statusLabel}</span>
-           <span class="source-sub">${formatShortDate(trip.date)} · AI-adaptive taper</span>
-         </div>`
-      : "",
+    ...shownEvs.map((trip) => `<div class="trip-preview-pill" style="margin-bottom:6px;">
+        <span>🏔️ <b>${String(trip.name || "").replace(/</g, "&lt;")}</b> · ${trip.statusLabel}</span>
+        <span class="source-sub">${formatShortDate(trip.date)} · AI-adaptive taper</span>
+      </div>`),
     ...nearTrv.map((t) => `<div class="travel-preview-pill" style="margin-bottom:6px;">
         <span>✈️ <b>${String(t.label || "Travel").replace(/</g, "&lt;")}</b> · ${formatShortDate(t.start_date)}–${formatShortDate(t.end_date)}</span>
         <span class="travel-chip">Limited food/exercise</span>

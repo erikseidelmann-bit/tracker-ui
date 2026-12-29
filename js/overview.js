@@ -3,7 +3,7 @@ import {
   getCatalog, getCatalogMap, getHeroMetrics, getOrderedCategories, isMetricOnMain,
   isDateProtected, toggleProtectedDate, getMergedDay, getBaselineStats,
   getEffectiveGoalObj, evaluateItemForDay, computeStreakForMetric,
-  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh, getDynamicGoalSpec, getDefaultGoalMode, computeTargetTripStatus, getUpcomingTravelList
+  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh, getDynamicGoalSpec, getDefaultGoalMode, computeTargetTripStatus, getTargetEventsList, getUpcomingTravelList
 } from "./state.js";
 import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
 import {
@@ -29,14 +29,17 @@ function isCalmTodayPacing(item, selDate, ev) {
 }
 
 function renderTargetTripStrip() {
-  const trip = computeTargetTripStatus();
+  const events = getTargetEventsList().filter((e) => e.daysOut >= -1);
+  const trip = events[0] || null;
+  const moreCount = Math.max(0, events.length - 1);
   const soonTravel = getUpcomingTravelList().find((t) => t.state === "in_progress" || (t.state === "upcoming" && t.daysUntilStart <= 3));
-  if ((!trip || trip.daysOut < -1) && !soonTravel) return "";
+  if (!trip && !soonTravel) return "";
   const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const parts = [];
-  if (trip && trip.daysOut >= -1) {
+  if (trip) {
     const badge = trip.daysOut === 0 ? "Event Day" : (trip.daysOut > 0 ? `T-${trip.daysOut}d` : "Post-Event");
-    parts.push(`<span class="trip-strip-main">🏔️ <b>${esc(trip.name)}</b> · ${badge} · ${formatShortDate(trip.date)}</span>`);
+    const moreTxt = moreCount > 0 ? ` (+${moreCount} more)` : "";
+    parts.push(`<span class="trip-strip-main">🏔️ <b>${esc(trip.name)}</b> · ${badge} · ${formatShortDate(trip.date)}${moreTxt}</span>`);
   }
   if (soonTravel) {
     const trTxt = soonTravel.state === "in_progress" ? "In progress" : `in ${soonTravel.daysUntilStart}d`;

@@ -2,7 +2,7 @@ import {
   state, appView, OVERVIEW_CATEGORIES, localDateStr, formatDisplayDate,
   formatRelativeTime, formatShortDate, maxAllowedDateStr, cleanFloat,
   getMetricConfig, normalizeConfig, markPending, markConfigPending, setDailyNote,
-  shiftCurrentDate, setCurrentDate, forceSyncAllSources, computeTargetTripStatus, getUpcomingTravelList,
+  shiftCurrentDate, setCurrentDate, forceSyncAllSources, computeTargetTripStatus, getTargetEventsList, getUpcomingTravelList,
   archiveTag, unarchiveTag, renameTag, archiveMetric, unarchiveMetric, renameMetric
 } from "./state.js";
 
@@ -68,8 +68,7 @@ function renderCategorySelect() {
 
 let editingPersonalGoals = false;
 let draftTravel = [];
-let draftTripName = "";
-let draftTripDate = "";
+let draftEvents = [];
 
 function renderPersonalGoalsSection() {
   const toggleBtn = document.getElementById("togglePersonalGoalsBtn");
@@ -81,9 +80,9 @@ function renderPersonalGoalsSection() {
 
   const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const goals = Array.isArray(state.personalGoals) ? state.personalGoals : [];
-  const trip = computeTargetTripStatus();
+  const events = getTargetEventsList();
   const travels = getUpcomingTravelList();
-  toggleBtn.textContent = editingPersonalGoals ? "▴ Done" : ((goals.length || trip || travels.length) ? "✎ Edit" : "+ Add Goals");
+  toggleBtn.textContent = editingPersonalGoals ? "▴ Done" : ((goals.length || events.length || travels.length) ? "✎ Edit" : "+ Add Goals");
   toggleBtn.classList.toggle("active", editingPersonalGoals);
   card.classList.toggle("hidden", !editingPersonalGoals);
   previewEl.classList.toggle("hidden", editingPersonalGoals);
@@ -95,6 +94,15 @@ function renderPersonalGoalsSection() {
         value="${esc(goals[i] || "")}" />
     `).join("");
     if (tripEditorEl) {
+      const evRows = draftEvents.map((ev, i) => `
+        <div class="travel-row">
+          <div class="travel-row-info">
+            <b>${esc(ev.name)}</b>
+            <span class="source-sub">${formatShortDate(ev.date)}</span>
+          </div>
+          <button type="button" class="mini-btn danger" data-del-event="${i}" title="Remove event">✕</button>
+        </div>
+      `).join("");
       const trvRows = draftTravel.map((tr, i) => `
         <div class="travel-row">
           <div class="travel-row-info">
@@ -105,13 +113,13 @@ function renderPersonalGoalsSection() {
         </div>
       `).join("");
       tripEditorEl.innerHTML = `
-        <div class="trip-form-hdr">🏔️ Upcoming Big Day / Event <span class="source-sub" style="font-weight:400;">(optional)</span></div>
+        <div class="trip-form-hdr">🏔️ Upcoming Big Days / Events <span class="source-sub" style="font-weight:400;">(optional)</span></div>
         <div class="source-sub" style="font-size:11px; margin-top:-3px;">AI decides build &amp; taper timing automatically from your fitness &amp; recovery.</div>
-        <input type="text" id="targetTripName" maxlength="60" placeholder="e.g. Spearhead Traverse, Marathon"
-          value="${esc(draftTripName)}" />
+        ${evRows ? `<div class="travel-list">${evRows}</div>` : ""}
+        <input type="text" id="newEventName" maxlength="60" placeholder="e.g. Sun Run under 50m, Spearhead Traverse" />
         <div class="trip-form-row">
-          <input type="date" id="targetTripDate" value="${esc(draftTripDate)}" />
-          <button type="button" class="mini-btn" id="clearTargetTripBtn" title="Clear target event">Clear</button>
+          <input type="date" id="newEventDate" title="Event date" />
+          <button type="button" class="mini-btn active" id="addEventBtn">+ Add</button>
         </div>
         <div class="trip-form-hdr" style="margin-top:8px;">✈️ Upcoming Travel Dates <span class="source-sub" style="font-weight:400;">(optional)</span></div>
         <div class="source-sub" style="font-size:11px; margin-top:-3px;">Healthy food &amp; exercise access greatly reduced — shared with AI Coach &amp; Planner.</div>
@@ -123,18 +131,14 @@ function renderPersonalGoalsSection() {
           <button type="button" class="mini-btn active" id="addTravelBtn">+ Add</button>
         </div>
       `;
-      const nEl = document.getElementById("targetTripName");
-      const dEl = document.getElementById("targetTripDate");
-      if (nEl) nEl.oninput = (ev) => { draftTripName = ev.target.value; };
-      if (dEl) dEl.oninput = (ev) => { draftTripDate = ev.target.value; };
     }
   } else {
-    const tripPillHtml = trip
-      ? `<div class="trip-preview-pill">
-           <span>🏔️ <b>${esc(trip.name)}</b> · ${trip.statusLabel}</span>
-           <span class="source-sub">${formatShortDate(trip.date)}</span>
-         </div>`
-      : "";
+    const evPillsHtml = events.map((ev) => `
+      <div class="trip-preview-pill">
+        <span>🏔️ <b>${esc(ev.name)}</b> · ${ev.statusLabel}</span>
+        <span class="source-sub">${formatShortDate(ev.date)}</span>
+      </div>
+    `).join("");
     const travelPillsHtml = travels.map((tr) => {
       const whenTxt = tr.state === "in_progress"
         ? "In progress"
@@ -144,21 +148,33 @@ function renderPersonalGoalsSection() {
         <span class="travel-chip">${whenTxt}</span>
       </div>`;
     }).join("");
-    previewEl.innerHTML = tripPillHtml + travelPillsHtml + (goals.length
+    previewEl.innerHTML = evPillsHtml + travelPillsHtml + (goals.length
       ? goals.map((g, i) => `<div class="pgoal-pill"><span class="pgoal-num">${i + 1}</span><span>${g}</span></div>`).join("")
-      : ((!trip && !travels.length) ? `<div class="empty-hint" style="margin-bottom:10px;">No persistent AI goals set yet — tap <b>+ Add Goals</b> to guide your AI Coach &amp; reports.</div>` : ""));
+      : ((!events.length && !travels.length) ? `<div class="empty-hint" style="margin-bottom:10px;">No persistent AI goals set yet — tap <b>+ Add Goals</b> to guide your AI Coach &amp; reports.</div>` : ""));
   }
 }
 
 document.addEventListener("click", (e) => {
-  const clearTripBtn = e.target && e.target.closest ? e.target.closest("#clearTargetTripBtn") : null;
-  if (clearTripBtn) {
-    draftTripName = "";
-    draftTripDate = "";
-    const nEl = document.getElementById("targetTripName");
-    const dEl = document.getElementById("targetTripDate");
-    if (nEl) nEl.value = "";
-    if (dEl) dEl.value = "";
+  const addEvBtn = e.target && e.target.closest ? e.target.closest("#addEventBtn") : null;
+  if (addEvBtn) {
+    const name = (document.getElementById("newEventName")?.value || "").trim().slice(0, 60);
+    const date = (document.getElementById("newEventDate")?.value || "").trim().slice(0, 10);
+    if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      alert("Enter an event name and valid date.");
+      return;
+    }
+    draftEvents.push({ id: `ev_${Date.now()}`, name, date });
+    draftEvents.sort((a, b) => a.date.localeCompare(b.date));
+    renderPersonalGoalsSection();
+    return;
+  }
+  const delEvBtn = e.target && e.target.closest ? e.target.closest("[data-del-event]") : null;
+  if (delEvBtn) {
+    const idx = Number(delEvBtn.dataset.delEvent);
+    if (!isNaN(idx) && idx >= 0 && idx < draftEvents.length) {
+      draftEvents.splice(idx, 1);
+      renderPersonalGoalsSection();
+    }
     return;
   }
   const addTrvBtn = e.target && e.target.closest ? e.target.closest("#addTravelBtn") : null;
@@ -188,8 +204,10 @@ document.addEventListener("click", (e) => {
   if (tBtn) {
     editingPersonalGoals = !editingPersonalGoals;
     if (editingPersonalGoals) {
-      draftTripName = state.targetTrip?.name || "";
-      draftTripDate = state.targetTrip?.date || "";
+      const existingEvs = Array.isArray(state.targetEvents) && state.targetEvents.length
+        ? state.targetEvents
+        : (state.targetTrip && state.targetTrip.name ? [state.targetTrip] : []);
+      draftEvents = existingEvs.map((ev) => ({ ...ev }));
       draftTravel = Array.isArray(state.upcomingTravel) ? state.upcomingTravel.map((t) => ({ ...t })) : [];
     }
     renderPersonalGoalsSection();
@@ -202,9 +220,25 @@ document.addEventListener("click", (e) => {
       .filter(Boolean)
       .slice(0, 4);
     state.personalGoals = vals;
-    const tName = (document.getElementById("targetTripName")?.value || "").trim().slice(0, 60);
-    const tDate = (document.getElementById("targetTripDate")?.value || "").trim().slice(0, 10);
-    state.targetTrip = (tName && /^\d{4}-\d{2}-\d{2}$/.test(tDate)) ? { name: tName, date: tDate } : null;
+
+    // Also include a filled-but-unclicked event row if valid
+    const pendingEvName = (document.getElementById("newEventName")?.value || "").trim().slice(0, 60);
+    const pendingEvDate = (document.getElementById("newEventDate")?.value || "").trim().slice(0, 10);
+    if (pendingEvName && /^\d{4}-\d{2}-\d{2}$/.test(pendingEvDate)) {
+      draftEvents.push({ id: `ev_${Date.now()}`, name: pendingEvName, date: pendingEvDate });
+    }
+    const seenEv = new Set();
+    state.targetEvents = draftEvents
+      .filter((ev) => {
+        if (!ev || !ev.name || !/^\d{4}-\d{2}-\d{2}$/.test(ev.date)) return false;
+        const k = `${ev.name.toLowerCase()}|${ev.date}`;
+        if (seenEv.has(k)) return false;
+        seenEv.add(k);
+        return true;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, 8);
+    state.targetTrip = state.targetEvents[0] || null;
 
     // Also include a filled-but-unclicked travel row if valid
     const pendingLbl = (document.getElementById("newTravelLabel")?.value || "").trim().slice(0, 48) || "Travel";
