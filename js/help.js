@@ -197,8 +197,8 @@ const HELP_SECTIONS = [
         body: "Optional short note on the Log tab saved offline-first to manual_notes.csv. Fed directly into Morning Mastermind, Yesterday Recap, and Coach context so HRV drops or fatigue have real-life explanations."
       },
       {
-        term: "Target Trip Countdown & Taper",
-        body: "Set an optional target trip or event date (plus taper length: 5d, 7d, 10d, or 14d) under Log → Goals. The app tracks your countdown and phase (Base Build, Peak Build, Taper, Event Day, Post-Trip Recovery) across Overview, the 7-Day Weather Planner, and the AI Fitness Coach so training volume tapers automatically ahead of big days."
+        term: "Upcoming Big Events & Travel Dates",
+        body: "Set an optional target event/big day and upcoming travel date ranges under Log → Goals. There is no fixed taper length — the AI decides build vs. taper timing dynamically from your live fitness, PMC Form, HRV, and sleep bank. Travel dates flag windows where healthy food and exercise access are greatly reduced so the AI Coach, 7-Day Weather Planner, and Morning Push adapt realistically."
       },
       {
         term: "Morning Push Digest (ntfy.sh)",

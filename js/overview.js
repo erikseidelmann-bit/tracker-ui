@@ -3,7 +3,7 @@ import {
   getCatalog, getCatalogMap, getHeroMetrics, getOrderedCategories, isMetricOnMain,
   isDateProtected, toggleProtectedDate, getMergedDay, getBaselineStats,
   getEffectiveGoalObj, evaluateItemForDay, computeStreakForMetric,
-  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh, getDynamicGoalSpec, getDefaultGoalMode, computeTargetTripStatus
+  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh, getDynamicGoalSpec, getDefaultGoalMode, computeTargetTripStatus, getUpcomingTravelList
 } from "./state.js";
 import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
 import {
@@ -30,13 +30,21 @@ function isCalmTodayPacing(item, selDate, ev) {
 
 function renderTargetTripStrip() {
   const trip = computeTargetTripStatus();
-  if (!trip || trip.daysOut < -1) return "";
+  const soonTravel = getUpcomingTravelList().find((t) => t.state === "in_progress" || (t.state === "upcoming" && t.daysUntilStart <= 3));
+  if ((!trip || trip.daysOut < -1) && !soonTravel) return "";
   const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const countTxt = trip.daysOut === 0 ? "Today!" : (trip.daysOut > 0 ? `T-${trip.daysOut}d` : "Post-Trip");
+  const parts = [];
+  if (trip && trip.daysOut >= -1) {
+    const badge = trip.daysOut === 0 ? "Event Day" : (trip.daysOut > 0 ? `T-${trip.daysOut}d` : "Post-Event");
+    parts.push(`<span class="trip-strip-main">🏔️ <b>${esc(trip.name)}</b> · ${badge} · ${formatShortDate(trip.date)}</span>`);
+  }
+  if (soonTravel) {
+    const trTxt = soonTravel.state === "in_progress" ? "In progress" : `in ${soonTravel.daysUntilStart}d`;
+    parts.push(`<span class="travel-chip">✈️ ${esc(soonTravel.label)} · ${trTxt}</span>`);
+  }
   return `
-    <div class="trip-strip" id="ovTripStrip" title="Open AI Fitness Coach to train for ${esc(trip.name)}">
-      <span class="trip-strip-main">🏔️ <b>${esc(trip.name)}</b> · ${countTxt}</span>
-      <span class="trip-phase-pill phase-${trip.phase}">${esc(trip.phaseLabel)}</span>
+    <div class="trip-strip" id="ovTripStrip" title="Open AI Fitness Coach">
+      ${parts.join("")}
       <span class="drift-strip-chev">›</span>
     </div>
   `;

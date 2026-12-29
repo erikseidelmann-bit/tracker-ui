@@ -94,6 +94,7 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   dismissedInsights: [],
   personalGoals: [],
   targetTrip: null,
+  upcomingTravel: [],
   archivedTags: [],
   archivedMetrics: [],
   pendingTagRenames: [],
@@ -200,10 +201,25 @@ export function normalizeConfig() {
   if (state.targetTrip && typeof state.targetTrip === "object") {
     const tName = String(state.targetTrip.name || "").trim().slice(0, 60);
     const tDate = String(state.targetTrip.date || "").trim().slice(0, 10);
-    const tTaper = Math.max(3, Math.min(14, Number(state.targetTrip.taper_days) || 7));
-    state.targetTrip = (tName && /^\d{4}-\d{2}-\d{2}$/.test(tDate)) ? { name: tName, date: tDate, taper_days: tTaper } : null;
+    state.targetTrip = (tName && /^\d{4}-\d{2}-\d{2}$/.test(tDate)) ? { name: tName, date: tDate } : null;
   } else {
     state.targetTrip = null;
+  }
+  if (Array.isArray(state.upcomingTravel)) {
+    state.upcomingTravel = state.upcomingTravel
+      .filter((t) => t && typeof t === "object")
+      .map((t, i) => {
+        const start_date = String(t.start_date || "").trim().slice(0, 10);
+        const end_date = String(t.end_date || "").trim().slice(0, 10);
+        const label = String(t.label || "Travel").trim().slice(0, 48) || "Travel";
+        const id = String(t.id || `trv_${start_date}_${i}`).trim().slice(0, 40);
+        return { id, label, start_date, end_date };
+      })
+      .filter((t) => /^\d{4}-\d{2}-\d{2}$/.test(t.start_date) && /^\d{4}-\d{2}-\d{2}$/.test(t.end_date) && t.end_date >= t.start_date)
+      .sort((a, b) => a.start_date.localeCompare(b.start_date))
+      .slice(0, 8);
+  } else {
+    state.upcomingTravel = [];
   }
   if (!Array.isArray(state.chartPresets)) state.chartPresets = [];
   if (!Array.isArray(state.experiments)) state.experiments = [];
@@ -255,7 +271,6 @@ export function computeTargetTripStatus(trip = state.targetTrip) {
   const name = String(trip.name || "").trim().slice(0, 60);
   const dateStr = String(trip.date || "").trim().slice(0, 10);
   if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
-  const taperDays = Math.max(3, Math.min(14, Number(trip.taper_days) || 7));
 
   const todayStr = localDateStr(0);
   const [ty, tm, td] = todayStr.split("-").map(Number);
@@ -265,26 +280,55 @@ export function computeTargetTripStatus(trip = state.targetTrip) {
   const daysOut = Math.round((eventUtc - todayUtc) / 86400000);
   if (daysOut < -2) return null;
 
-  const taperStartDt = new Date(eventUtc - taperDays * 86400000);
-  const taperStartDate = `${taperStartDt.getUTCFullYear()}-${String(taperStartDt.getUTCMonth() + 1).padStart(2, "0")}-${String(taperStartDt.getUTCDate()).padStart(2, "0")}`;
-
-  let phase = "base_build";
-  let phaseLabel = "Base Build";
-  if (daysOut < 0) { phase = "post_trip"; phaseLabel = "Post-Trip Recovery"; }
-  else if (daysOut === 0) { phase = "event_day"; phaseLabel = "Event Day"; }
-  else if (daysOut <= taperDays) { phase = "taper"; phaseLabel = "Taper"; }
-  else if (daysOut <= taperDays + 14) { phase = "peak_build"; phaseLabel = "Peak Build"; }
+  let status = "upcoming";
+  let statusLabel = `T-${daysOut}d`;
+  if (daysOut < 0) { status = "post_event"; statusLabel = "Post-Event"; }
+  else if (daysOut === 0) { status = "event_day"; statusLabel = "Event Day"; }
 
   return {
     name,
     date: dateStr,
-    taperDays,
-    taperStartDate,
     daysOut,
     weeksOut: Math.round((Math.max(0, daysOut) / 7) * 10) / 10,
-    phase,
-    phaseLabel,
+    status,
+    statusLabel,
   };
+}
+
+export function getUpcomingTravelList(list = state.upcomingTravel) {
+  if (!Array.isArray(list) || !list.length) return [];
+  const todayStr = localDateStr(0);
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  const out = [];
+  list.forEach((t, i) => {
+    if (!t || typeof t !== "object") return;
+    const s = String(t.start_date || "").trim().slice(0, 10);
+    const e = String(t.end_date || "").trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e) || e < s) return;
+    const [sy, sm, sd] = s.split("-").map(Number);
+    const [ey, em, ed] = e.split("-").map(Number);
+    const sUtc = Date.UTC(sy, sm - 1, sd);
+    const eUtc = Date.UTC(ey, em - 1, ed);
+    const daysUntilStart = Math.round((sUtc - todayUtc) / 86400000);
+    const daysUntilEnd = Math.round((eUtc - todayUtc) / 86400000);
+    if (daysUntilEnd < -2) return;
+    const stateLbl = daysUntilStart <= 0 && daysUntilEnd >= 0
+      ? "in_progress"
+      : (daysUntilStart > 0 ? "upcoming" : "just_returned");
+    out.push({
+      id: String(t.id || `trv_${s}_${i}`),
+      label: String(t.label || "Travel").trim().slice(0, 48) || "Travel",
+      start_date: s,
+      end_date: e,
+      durationDays: Math.round((eUtc - sUtc) / 86400000) + 1,
+      daysUntilStart,
+      daysUntilEnd,
+      state: stateLbl,
+    });
+  });
+  out.sort((a, b) => a.start_date.localeCompare(b.start_date));
+  return out;
 }
 
 export function hasPendingChanges() {
@@ -1108,6 +1152,7 @@ export async function syncWithGitHub(onNeedSettings) {
         dismissedInsights: state.dismissedInsights,
         personalGoals: (state.personalGoals || []).map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4),
         targetTrip: state.targetTrip || null,
+        upcomingTravel: Array.isArray(state.upcomingTravel) ? state.upcomingTravel : [],
         chartPresets: Array.isArray(state.chartPresets) ? state.chartPresets.slice(0, 12) : [],
         knownTags: Array.isArray(state.knownTags) ? state.knownTags : [],
         archivedTags: Array.isArray(state.archivedTags) ? state.archivedTags : [],
@@ -1147,6 +1192,9 @@ export async function syncWithGitHub(onNeedSettings) {
         if (Array.isArray(parsed.personalGoals)) state.personalGoals = parsed.personalGoals;
         if (Object.prototype.hasOwnProperty.call(parsed, "targetTrip")) {
           state.targetTrip = (parsed.targetTrip && typeof parsed.targetTrip === "object") ? parsed.targetTrip : null;
+        }
+        if (Array.isArray(parsed.upcomingTravel)) {
+          state.upcomingTravel = parsed.upcomingTravel;
         }
         if (Array.isArray(parsed.chartPresets)) state.chartPresets = parsed.chartPresets;
         if (Array.isArray(parsed.archivedTags)) state.archivedTags = parsed.archivedTags;
