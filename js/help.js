@@ -190,7 +190,7 @@ const HELP_SECTIONS = [
       },
       {
         term: "Auto-Zero Counter Logging",
-        body: "Whenever you log any metric for a day without entering alcoholic_drinks, the app automatically records 0 so sober recovery days are never confused with missing data. Tap the compact 0 quick-tap button on Alcoholic Drinks or Coffees to log zero directly."
+        body: "On the Log tab, Water, Coffees, and Alcoholic Drinks start visually at 0 (muted) without needing a separate button. Once you log or change any metric or tag for that day, any untouched zero-default counter is saved as 0. Days where you log or change nothing stay completely unlogged (NaN / no input)."
       },
       {
         term: "1-Line Daily Context Note",

@@ -1577,17 +1577,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
   color: #fde68a;
   font-weight: 700;
 }
-.zero-tap-btn {
-  min-width: 30px; height: 34px; padding: 0 7px;
-  border-radius: 8px; border: 1px solid var(--border);
-  background: rgba(15, 23, 42, 0.55); color: var(--muted);
-  font-size: 12px; font-weight: 700; cursor: pointer;
-}
-.zero-tap-btn.active {
-  border-color: #22c55e;
-  background: rgba(34, 197, 94, 0.18);
-  color: #86efac;
-}
+.stepper input.default-zero { color: var(--muted); }
 .daily-note-section {
   margin: 12px 0 14px;
   padding: 10px 12px;

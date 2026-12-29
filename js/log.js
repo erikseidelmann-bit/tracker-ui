@@ -29,6 +29,17 @@ let editingTags = false;
 let showingSources = false;
 let forceSyncBusy = false;
 
+const ZERO_DEFAULT_METRICS = ["water", "coffees", "alcoholic_drinks"];
+
+function ensureZeroDefaults(d) {
+  if (!state.metricsByDate[d]) state.metricsByDate[d] = {};
+  ZERO_DEFAULT_METRICS.forEach((k) => {
+    if (state.metricsByDate[d][k] === undefined) {
+      state.metricsByDate[d][k] = 0;
+    }
+  });
+}
+
 function setMetricValue(metric, newVal) {
   const d = appView.currentDate;
   if (!state.metricsByDate[d]) state.metricsByDate[d] = {};
@@ -36,10 +47,7 @@ function setMetricValue(metric, newVal) {
     delete state.metricsByDate[d][metric];
   } else {
     state.metricsByDate[d][metric] = cleanFloat(Number(newVal));
-    // Auto-populate alcoholic_drinks = 0 when logging any other metric on a day with no drinks entered
-    if (metric !== "alcoholic_drinks" && state.metricsByDate[d].alcoholic_drinks === undefined) {
-      state.metricsByDate[d].alcoholic_drinks = 0;
-    }
+    ensureZeroDefaults(d);
   }
   markPending(d);
 }
@@ -427,8 +435,7 @@ export function renderLogTab() {
     } else {
       const step = mCfg.step;
       const unitStr = mCfg.unit ? ` ${mCfg.unit}` : "";
-      const hasZeroTap = metric === "alcoholic_drinks" || metric === "coffees";
-      const isZero = val !== "" && Number(val) === 0;
+      const isZeroDefault = val === "" && ZERO_DEFAULT_METRICS.includes(metric);
       const row = document.createElement("div");
       row.className = "metric-row";
       row.innerHTML = `
@@ -437,9 +444,8 @@ export function renderLogTab() {
           <span class="step-hint">±${step}${unitStr}</span>
         </div>
         <div class="stepper">
-          ${hasZeroTap ? `<button type="button" class="zero-tap-btn ${isZero ? "active" : ""}" data-act="zero" title="Quick-log 0">0</button>` : ""}
           <button data-act="dec">−</button>
-          <input type="number" step="any" value="${val}" placeholder="–" />
+          <input type="number" step="any" class="${isZeroDefault ? "default-zero" : ""}" value="${isZeroDefault ? 0 : val}" placeholder="–" />
           <button data-act="inc">+</button>
         </div>
       `;
@@ -449,8 +455,6 @@ export function renderLogTab() {
         if (v === "" || v === null || isNaN(Number(v))) { setMetricValue(metric, ""); input.value = ""; }
         else { const c = cleanFloat(Number(v)); setMetricValue(metric, c); input.value = c; }
       };
-      const zeroBtn = row.querySelector('[data-act="zero"]');
-      if (zeroBtn) zeroBtn.onclick = () => updateInput(0);
       row.querySelector('[data-act="dec"]').onclick = () => updateInput(Math.max(0, (Number(input.value) || 0) - step));
       row.querySelector('[data-act="inc"]').onclick = () => updateInput((Number(input.value) || 0) + step);
       input.onchange = () => updateInput(input.value);
@@ -559,6 +563,7 @@ export function renderLogTab() {
         btn.onclick = () => {
           if (dayTags.has(tag)) dayTags.delete(tag); else dayTags.add(tag);
           state.tagsByDate[curDate] = Array.from(dayTags).sort();
+          if (dayTags.size > 0) ensureZeroDefaults(curDate);
           markPending(curDate);
         };
         grid.appendChild(btn);
