@@ -93,6 +93,7 @@ export const state = JSON.parse(localStorage.getItem("tracker_state") || "null")
   protectedDates: [],
   dismissedInsights: [],
   personalGoals: [],
+  targetTrip: null,
   archivedTags: [],
   archivedMetrics: [],
   pendingTagRenames: [],
@@ -196,6 +197,14 @@ export function normalizeConfig() {
   if (!Array.isArray(state.protectedDates)) state.protectedDates = [];
   if (!Array.isArray(state.dismissedInsights)) state.dismissedInsights = [];
   state.personalGoals = Array.isArray(state.personalGoals) ? state.personalGoals.map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4) : [];
+  if (state.targetTrip && typeof state.targetTrip === "object") {
+    const tName = String(state.targetTrip.name || "").trim().slice(0, 60);
+    const tDate = String(state.targetTrip.date || "").trim().slice(0, 10);
+    const tTaper = Math.max(3, Math.min(14, Number(state.targetTrip.taper_days) || 7));
+    state.targetTrip = (tName && /^\d{4}-\d{2}-\d{2}$/.test(tDate)) ? { name: tName, date: tDate, taper_days: tTaper } : null;
+  } else {
+    state.targetTrip = null;
+  }
   if (!Array.isArray(state.chartPresets)) state.chartPresets = [];
   if (!Array.isArray(state.experiments)) state.experiments = [];
   if (!Array.isArray(state.workoutLog)) state.workoutLog = [];
@@ -239,6 +248,43 @@ export function setDailyNote(dateStr, text, silent = false) {
   if (!state.pendingNoteDates.includes(dateStr)) state.pendingNoteDates.push(dateStr);
   saveState();
   if (!silent) notify();
+}
+
+export function computeTargetTripStatus(trip = state.targetTrip) {
+  if (!trip || typeof trip !== "object") return null;
+  const name = String(trip.name || "").trim().slice(0, 60);
+  const dateStr = String(trip.date || "").trim().slice(0, 10);
+  if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const taperDays = Math.max(3, Math.min(14, Number(trip.taper_days) || 7));
+
+  const todayStr = localDateStr(0);
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const [ey, em, ed] = dateStr.split("-").map(Number);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  const eventUtc = Date.UTC(ey, em - 1, ed);
+  const daysOut = Math.round((eventUtc - todayUtc) / 86400000);
+  if (daysOut < -2) return null;
+
+  const taperStartDt = new Date(eventUtc - taperDays * 86400000);
+  const taperStartDate = `${taperStartDt.getUTCFullYear()}-${String(taperStartDt.getUTCMonth() + 1).padStart(2, "0")}-${String(taperStartDt.getUTCDate()).padStart(2, "0")}`;
+
+  let phase = "base_build";
+  let phaseLabel = "Base Build";
+  if (daysOut < 0) { phase = "post_trip"; phaseLabel = "Post-Trip Recovery"; }
+  else if (daysOut === 0) { phase = "event_day"; phaseLabel = "Event Day"; }
+  else if (daysOut <= taperDays) { phase = "taper"; phaseLabel = "Taper"; }
+  else if (daysOut <= taperDays + 14) { phase = "peak_build"; phaseLabel = "Peak Build"; }
+
+  return {
+    name,
+    date: dateStr,
+    taperDays,
+    taperStartDate,
+    daysOut,
+    weeksOut: Math.round((Math.max(0, daysOut) / 7) * 10) / 10,
+    phase,
+    phaseLabel,
+  };
 }
 
 export function hasPendingChanges() {
@@ -1061,6 +1107,7 @@ export async function syncWithGitHub(onNeedSettings) {
         protectedDates: state.protectedDates,
         dismissedInsights: state.dismissedInsights,
         personalGoals: (state.personalGoals || []).map((g) => String(g || "").trim()).filter(Boolean).slice(0, 4),
+        targetTrip: state.targetTrip || null,
         chartPresets: Array.isArray(state.chartPresets) ? state.chartPresets.slice(0, 12) : [],
         knownTags: Array.isArray(state.knownTags) ? state.knownTags : [],
         archivedTags: Array.isArray(state.archivedTags) ? state.archivedTags : [],
@@ -1098,6 +1145,9 @@ export async function syncWithGitHub(onNeedSettings) {
         if (Array.isArray(parsed.experiments)) state.experiments = parsed.experiments;
         if (Array.isArray(parsed.dismissedInsights)) state.dismissedInsights = parsed.dismissedInsights;
         if (Array.isArray(parsed.personalGoals)) state.personalGoals = parsed.personalGoals;
+        if (Object.prototype.hasOwnProperty.call(parsed, "targetTrip")) {
+          state.targetTrip = (parsed.targetTrip && typeof parsed.targetTrip === "object") ? parsed.targetTrip : null;
+        }
         if (Array.isArray(parsed.chartPresets)) state.chartPresets = parsed.chartPresets;
         if (Array.isArray(parsed.archivedTags)) state.archivedTags = parsed.archivedTags;
         if (Array.isArray(parsed.archivedMetrics)) state.archivedMetrics = parsed.archivedMetrics;

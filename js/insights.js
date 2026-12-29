@@ -3,7 +3,7 @@ import { renderChartLabCard, bindChartLabHandlers, openInChartLab } from "./char
 import {
   state, appView, localDateStr, formatShortDate, formatRelativeTime,
   getCatalog, getCatalogMap, getMergedDay, setCurrentDate,
-  dismissInsight, restoreInsight, isInsightDismissed, evaluateItemForDay, getBaselineStats, forceAIRefresh
+  dismissInsight, restoreInsight, isInsightDismissed, evaluateItemForDay, getBaselineStats, forceAIRefresh, computeTargetTripStatus
 } from "./state.js";
 import {
   renderPartialDriversCard, renderSynergiesCard, renderDoseResponseCard,
@@ -236,6 +236,21 @@ function renderExercisePlannerCard(ins) {
 
   const isAI = pl.source === "ai";
   const rd = pl.readiness || {};
+  const trip = computeTargetTripStatus() || (ins.target_trip ? {
+    name: ins.target_trip.name,
+    daysOut: ins.target_trip.days_out,
+    taperStartDate: ins.target_trip.taper_start_date,
+    taperDays: ins.target_trip.taper_days,
+    phase: ins.target_trip.phase,
+    phaseLabel: ins.target_trip.phase_label,
+  } : null);
+  const tripLine = trip
+    ? `<div class="trip-preview-pill" style="margin-bottom:8px;">
+         <span>🏔️ <b>${String(trip.name || "").replace(/</g, "&lt;")}</b> · ${trip.daysOut === 0 ? "Today!" : (trip.daysOut > 0 ? `T-${trip.daysOut}d` : "Post-Trip")}</span>
+         <span class="trip-phase-pill phase-${trip.phase}">${trip.phaseLabel}</span>
+         ${trip.daysOut > (trip.taperDays || 7) && trip.taperStartDate ? `<span class="source-sub">taper ${formatShortDate(trip.taperStartDate)}</span>` : ""}
+       </div>`
+    : "";
 
   const rows = pl.days.map((d) => {
     const rainTxt = d.precip_mm >= 0.5 || d.precip_prob >= 25
@@ -271,6 +286,7 @@ function renderExercisePlannerCard(ins) {
         <span class="brief-badge ${isAI ? "push" : "steady"}">${isAI ? "✨ AI Plan" : "Forecast"}</span>
       </div>
       <div class="wx-plan-summary">${pl.summary}</div>
+      ${tripLine}
       <div class="wx-plan-list">${rows}</div>
     </div>
   `;

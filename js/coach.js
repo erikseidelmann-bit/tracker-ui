@@ -1,6 +1,6 @@
 import {
   state, localDateStr, formatShortDate, getMergedDay, isDateProtected,
-  logCoachWorkout, deleteCoachWorkout,
+  logCoachWorkout, deleteCoachWorkout, computeTargetTripStatus,
 } from "./state.js";
 import { evaluateReadinessModel } from "./modules.js";
 import { getGeminiApiKey, setGeminiApiKey, callGeminiDirect } from "./gemini_client.js";
@@ -143,6 +143,7 @@ function buildCoachContext() {
     core_verdict: ins.core_verdict || null,
     ai_dossier: ins.ai_dossier || null,
     personal_goals: Array.isArray(state.personalGoals) ? state.personalGoals.filter(Boolean).slice(0, 4) : [],
+    target_trip: computeTargetTripStatus(),
     weather_planner_7d: planner ? {
       city: planner.city,
       summary: planner.summary,
@@ -182,6 +183,7 @@ async function generateWorkout() {
       "Look closely at `weather_planner_7d` — if tomorrow or the next day is a prime outdoor/push/ski-touring window, avoid thrashing legs today. " +
       "Look at BOTH `garmin_activities_21d` and `coach_logged_workouts_21d` (for muscular fatigue Garmin HR misses). " +
       "Use `core_verdict`, `ai_dossier`, and `personal_goals` to tailor exercise selection. " +
+      "If `target_trip` is present, respect its phase strictly: in `taper` cut volume 40-50% with brief sharp openers and keep legs fresh; in `event_day` keep it light/activation; in `peak_build`/`base_build` progress specific durability and strength toward the trip. " +
       "Keep tone candid, upbeat, grounded, and data-backed. Write a crisp 2-sentence `rationale` tying the workout directly to vitals, recent training balance, weather, and goals. " +
       "Include realistic Warm-up (5–10m), Main Sets (with exact sets × reps or duration + RPE/HR zone), and Cooldown matching the time budget.";
 
@@ -359,6 +361,12 @@ export function renderCoachTab() {
         <span class="brief-badge ${rd.badgeCls}">${rd.readinessScore ?? "—"}/100 · ${cv ? escapeHtml(cv.readiness_mode) : escapeHtml(rd.badgeText)}</span>
       </div>
       <div class="coach-stat-pills">
+        ${(() => {
+          const trip = computeTargetTripStatus();
+          if (!trip) return "";
+          const cTxt = trip.daysOut === 0 ? "Today!" : (trip.daysOut > 0 ? `T-${trip.daysOut}d` : "Post-Trip");
+          return `<span class="trip-phase-pill phase-${trip.phase}">🏔️ ${escapeHtml(trip.name)} · ${cTxt} (${escapeHtml(trip.phaseLabel)})</span>`;
+        })()}
         ${rd.bank7 && rd.bank7.daysUsed >= 1 ? `<span class="vital-chip ${rd.bank7.bankHrs >= -0.5 ? "ok" : (rd.bank7.bankHrs >= -3 ? "warn" : "bad")}">Sleep Bank ${rd.bank7.bankHrs >= 0 ? "+" : ""}${rd.bank7.bankHrs}h</span>` : ""}
         <span class="vital-chip ok">3D Load ${rd.recentMins}m</span>
         ${planner && planner.readiness && planner.readiness.pmc_form !== undefined ? `<span class="vital-chip ${planner.readiness.pmc_form < -20 ? "warn" : "ok"}">Form ${planner.readiness.pmc_form >= 0 ? "+" : ""}${planner.readiness.pmc_form}</span>` : ""}

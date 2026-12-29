@@ -3,7 +3,7 @@ import {
   getCatalog, getCatalogMap, getHeroMetrics, getOrderedCategories, isMetricOnMain,
   isDateProtected, toggleProtectedDate, getMergedDay, getBaselineStats,
   getEffectiveGoalObj, evaluateItemForDay, computeStreakForMetric,
-  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh, getDynamicGoalSpec, getDefaultGoalMode
+  shiftCurrentDate, setCurrentDate, markConfigPending, formatRelativeTime, forceAIRefresh, getDynamicGoalSpec, getDefaultGoalMode, computeTargetTripStatus
 } from "./state.js";
 import { getBuiltinTarget, getBiometricBandMode } from "./targets.js";
 import {
@@ -26,6 +26,20 @@ function isCalmTodayPacing(item, selDate, ev) {
   if (!CUMULATIVE_TODAY_KEYS.has(item.key)) return false;
   if (ev.dir === "lte") return false;
   return ev.tier === "red" || ev.tier === "yellow";
+}
+
+function renderTargetTripStrip() {
+  const trip = computeTargetTripStatus();
+  if (!trip || trip.daysOut < -1) return "";
+  const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const countTxt = trip.daysOut === 0 ? "Today!" : (trip.daysOut > 0 ? `T-${trip.daysOut}d` : "Post-Trip");
+  return `
+    <div class="trip-strip" id="ovTripStrip" title="Open AI Fitness Coach to train for ${esc(trip.name)}">
+      <span class="trip-strip-main">🏔️ <b>${esc(trip.name)}</b> · ${countTxt}</span>
+      <span class="trip-phase-pill phase-${trip.phase}">${esc(trip.phaseLabel)}</span>
+      <span class="drift-strip-chev">›</span>
+    </div>
+  `;
 }
 
 function renderLifeBalanceCard() {
@@ -639,6 +653,7 @@ function renderSummaryView(container, day, selDate) {
     ${renderDailyNudgeCard(selDate)}
     ${renderYesterdayRecapCard(selDate)}
     ${renderPhysioDriftStrip(selDate)}
+    ${renderTargetTripStrip()}
     ${renderReadinessCard(day, selDate, protInfo, briefExpanded)}
     ${renderLifeBalanceCard()}
     ${heroHtml ? `<div class="hero-rings hero-cnt-${getHeroMetrics().length}">${heroHtml}</div>` : ""}
@@ -660,6 +675,11 @@ function renderSummaryView(container, day, selDate) {
   document.getElementById("toggleProtectBtn").onclick = () => toggleProtectedDate(selDate);
   const briefEl = document.getElementById("readinessBriefCard");
   if (briefEl) briefEl.onclick = () => { briefExpanded = !briefExpanded; renderOverviewTab(); };
+  const tripStripEl = document.getElementById("ovTripStrip");
+  if (tripStripEl) tripStripEl.onclick = () => {
+    const coachNav = document.querySelector('[data-tab="coach"]');
+    if (coachNav) coachNav.click();
+  };
   const balEl = document.getElementById("lifeBalanceCard");
   if (balEl) balEl.onclick = (e) => {
     if (e.target && e.target.closest && e.target.closest("#balanceDrawerBody")) return;

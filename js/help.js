@@ -195,6 +195,14 @@ const HELP_SECTIONS = [
       {
         term: "1-Line Daily Context Note",
         body: "Optional short note on the Log tab saved offline-first to manual_notes.csv. Fed directly into Morning Mastermind, Yesterday Recap, and Coach context so HRV drops or fatigue have real-life explanations."
+      },
+      {
+        term: "Target Trip Countdown & Taper",
+        body: "Set an optional target trip or event date (plus taper length: 5d, 7d, 10d, or 14d) under Log → Goals. The app tracks your countdown and phase (Base Build, Peak Build, Taper, Event Day, Post-Trip Recovery) across Overview, the 7-Day Weather Planner, and the AI Fitness Coach so training volume tapers automatically ahead of big days."
+      },
+      {
+        term: "Morning Push Digest (ntfy.sh)",
+        body: "Optional phone push notification sent once each morning right after sleep-triggered Garmin sync & AI refresh finish. Shows your Readiness score, AI Coach note, today's weather workout window, and active trip countdown. Configure via the NTFY_TOPIC (and optional NTFY_TOKEN) secrets in GitHub Actions."
       }
     ]
   }

@@ -2,7 +2,7 @@ import {
   state, appView, OVERVIEW_CATEGORIES, localDateStr, formatDisplayDate,
   formatRelativeTime, formatShortDate, maxAllowedDateStr, cleanFloat,
   getMetricConfig, normalizeConfig, markPending, markConfigPending, setDailyNote,
-  shiftCurrentDate, setCurrentDate, forceSyncAllSources,
+  shiftCurrentDate, setCurrentDate, forceSyncAllSources, computeTargetTripStatus,
   archiveTag, unarchiveTag, renameTag, archiveMetric, unarchiveMetric, renameMetric
 } from "./state.js";
 
@@ -73,10 +73,12 @@ function renderPersonalGoalsSection() {
   const card = document.getElementById("personalGoalsCard");
   const inputsEl = document.getElementById("personalGoalsInputs");
   const previewEl = document.getElementById("personalGoalsPreview");
+  const tripEditorEl = document.getElementById("targetTripEditor");
   if (!toggleBtn || !card || !inputsEl || !previewEl) return;
 
   const goals = Array.isArray(state.personalGoals) ? state.personalGoals : [];
-  toggleBtn.textContent = editingPersonalGoals ? "▴ Done" : (goals.length ? "✎ Edit" : "+ Add Goals");
+  const trip = computeTargetTripStatus();
+  toggleBtn.textContent = editingPersonalGoals ? "▴ Done" : ((goals.length || trip) ? "✎ Edit" : "+ Add Goals");
   toggleBtn.classList.toggle("active", editingPersonalGoals);
   card.classList.toggle("hidden", !editingPersonalGoals);
   previewEl.classList.toggle("hidden", editingPersonalGoals);
@@ -87,14 +89,45 @@ function renderPersonalGoalsSection() {
         placeholder="Goal ${i + 1} (e.g. Build aerobic base for summer alpine trips)"
         value="${(goals[i] || "").replace(/"/g, "&quot;")}" />
     `).join("");
+    if (tripEditorEl) {
+      const curTrip = state.targetTrip || {};
+      const curTaper = Number(curTrip.taper_days) || 7;
+      tripEditorEl.innerHTML = `
+        <div class="trip-form-hdr">🏔️ Target Trip / Event Countdown <span class="source-sub" style="font-weight:400;">(optional)</span></div>
+        <input type="text" id="targetTripName" maxlength="60" placeholder="e.g. Spearhead Traverse, Marathon"
+          value="${String(curTrip.name || "").replace(/"/g, "&quot;")}" />
+        <div class="trip-form-row">
+          <input type="date" id="targetTripDate" value="${String(curTrip.date || "")}" />
+          <select id="targetTripTaper" title="Taper length before event">
+            ${[5, 7, 10, 14].map((d) => `<option value="${d}" ${curTaper === d ? "selected" : ""}>${d}d taper</option>`).join("")}
+          </select>
+          <button type="button" class="mini-btn" id="clearTargetTripBtn" title="Clear target trip">Clear</button>
+        </div>
+      `;
+    }
   } else {
-    previewEl.innerHTML = goals.length
+    const tripPillHtml = trip
+      ? `<div class="trip-preview-pill">
+           <span>🏔️ <b>${trip.name.replace(/</g, "&lt;")}</b> · ${trip.daysOut === 0 ? "Today!" : (trip.daysOut > 0 ? `T-${trip.daysOut}d` : "Post-Trip")}</span>
+           <span class="trip-phase-pill phase-${trip.phase}">${trip.phaseLabel}</span>
+           ${trip.daysOut > trip.taperDays ? `<span class="source-sub">(taper ${formatShortDate(trip.taperStartDate)})</span>` : ""}
+         </div>`
+      : "";
+    previewEl.innerHTML = tripPillHtml + (goals.length
       ? goals.map((g, i) => `<div class="pgoal-pill"><span class="pgoal-num">${i + 1}</span><span>${g}</span></div>`).join("")
-      : `<div class="empty-hint" style="margin-bottom:10px;">No persistent AI goals set yet — tap <b>+ Add Goals</b> to guide your AI Coach & reports.</div>`;
+      : (!trip ? `<div class="empty-hint" style="margin-bottom:10px;">No persistent AI goals set yet — tap <b>+ Add Goals</b> to guide your AI Coach & reports.</div>` : ""));
   }
 }
 
 document.addEventListener("click", (e) => {
+  const clearTripBtn = e.target && e.target.closest ? e.target.closest("#clearTargetTripBtn") : null;
+  if (clearTripBtn) {
+    const nEl = document.getElementById("targetTripName");
+    const dEl = document.getElementById("targetTripDate");
+    if (nEl) nEl.value = "";
+    if (dEl) dEl.value = "";
+    return;
+  }
   const tBtn = e.target && e.target.closest ? e.target.closest("#togglePersonalGoalsBtn") : null;
   if (tBtn) {
     editingPersonalGoals = !editingPersonalGoals;
@@ -108,6 +141,12 @@ document.addEventListener("click", (e) => {
       .filter(Boolean)
       .slice(0, 4);
     state.personalGoals = vals;
+    const tName = (document.getElementById("targetTripName")?.value || "").trim().slice(0, 60);
+    const tDate = (document.getElementById("targetTripDate")?.value || "").trim().slice(0, 10);
+    const tTaper = Math.max(3, Math.min(14, Number(document.getElementById("targetTripTaper")?.value) || 7));
+    state.targetTrip = (tName && /^\d{4}-\d{2}-\d{2}$/.test(tDate))
+      ? { name: tName, date: tDate, taper_days: tTaper }
+      : null;
     markConfigPending();
     editingPersonalGoals = false;
     renderPersonalGoalsSection();
