@@ -1,4 +1,4 @@
-const CACHE_NAME = "tracker-ui-v46";
+const CACHE_NAME = "tracker-ui-v48";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,6 +8,8 @@ const ASSETS = [
   "./icon-192.png",
   "./icon-512.png",
   "./js/api.js",
+  "./js/utils.js",
+  "./js/gemini_client.js",
   "./js/targets.js",
   "./js/state.js",
   "./js/modules.js",
@@ -15,7 +17,10 @@ const ASSETS = [
   "./js/log.js",
   "./js/overview.js",
   "./js/insights_deep.js",
+  "./js/chart_lab.js",
+  "./js/help.js",
   "./js/chat.js",
+  "./js/coach.js",
   "./js/insights.js"
 ];
 

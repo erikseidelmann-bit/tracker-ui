@@ -152,6 +152,9 @@
   <!-- TAB 3: INSIGHTS -->
   <section id="view-insights" class="hidden"></section>
 
+  <!-- TAB 4: COACH -->
+  <section id="view-coach" class="hidden"></section>
+
   <footer id="aiMetaFooter" class="ai-meta-footer"></footer>
 
   <!-- Floating Sync Bar (shown on Log tab) -->
@@ -159,12 +162,13 @@
     <button class="sync-btn" id="syncBtn">Sync with GitHub</button>
   </div>
 
-  <!-- Bottom 3-Tab Navigation -->
+  <!-- Bottom 4-Tab Navigation -->
   <nav class="tab-bar" aria-label="Main navigation">
     <div class="tab-bar-inner">
       <button class="tab-btn active" data-tab="log"><span class="tab-ico">✏️</span><span>Log</span></button>
       <button class="tab-btn" data-tab="overview"><span class="tab-ico">⭕</span><span>Overview</span></button>
       <button class="tab-btn" data-tab="insights"><span class="tab-ico">✨</span><span>Insights</span></button>
+      <button class="tab-btn" data-tab="coach"><span class="tab-ico">🏋️</span><span>Coach</span></button>
     </div>
   </nav>
 
@@ -246,6 +250,7 @@
     import { initLogTab, renderLogTab, openSourcesDrawer } from "./js/log.js";
     import { initOverviewTab, renderOverviewTab } from "./js/overview.js";
     import { renderInsightsTab } from "./js/insights.js";
+    import { renderCoachTab } from "./js/coach.js";
     import { initHelpModal } from "./js/help.js";
 
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js");
@@ -257,7 +262,8 @@
       const txt = document.getElementById("statusText");
       const n = state.pendingDates.length;
       const locN = state.pendingLocationDates.length;
-      const hasPending = n > 0 || locN > 0 || state.configPending;
+      const woN = Array.isArray(state.pendingWorkouts) ? state.pendingWorkouts.length : 0;
+      const hasPending = n > 0 || locN > 0 || woN > 0 || state.configPending;
 
       if (appView.statusOverride) {
         txt.textContent = appView.statusOverride;
@@ -266,7 +272,7 @@
         txt.textContent = hasPending ? "Offline (unsynced)" : "Offline";
       } else if (hasPending) {
         dot.className = "dot pending";
-        txt.textContent = n > 0 ? `${n} day${n > 1 ? "s" : ""} pending` : (locN > 0 ? "Location pending" : "Config pending");
+        txt.textContent = n > 0 ? `${n} day${n > 1 ? "s" : ""} pending` : (woN > 0 ? `${woN} workout${woN > 1 ? "s" : ""} pending` : (locN > 0 ? "Location pending" : "Config pending"));
       } else {
         dot.className = "dot";
         txt.textContent = config.token ? "Synced" : "Not connected";
@@ -294,6 +300,7 @@
       document.getElementById("view-log").classList.toggle("hidden", tab !== "log");
       document.getElementById("view-overview").classList.toggle("hidden", tab !== "overview");
       document.getElementById("view-insights").classList.toggle("hidden", tab !== "insights");
+      document.getElementById("view-coach").classList.toggle("hidden", tab !== "coach");
       document.getElementById("syncBar").classList.toggle("hidden", tab !== "log");
 
       document.querySelectorAll(".tab-btn").forEach((b) => {
@@ -303,6 +310,7 @@
       updateHeader();
       if (tab === "log") renderLogTab();
       else if (tab === "overview") renderOverviewTab();
+      else if (tab === "coach") renderCoachTab();
       else renderInsightsTab();
       updateAiFooter();
     }
@@ -448,7 +456,8 @@
     });
 
     window.addEventListener("online", () => {
-      if (state.pendingDates.length || state.pendingLocationDates.length || state.configPending) {
+      const hasPendingWo = Array.isArray(state.pendingWorkouts) && state.pendingWorkouts.length > 0;
+      if (state.pendingDates.length || state.pendingLocationDates.length || hasPendingWo || state.configPending) {
         syncWithGitHub(openSettings);
       } else {
         updateHeader();

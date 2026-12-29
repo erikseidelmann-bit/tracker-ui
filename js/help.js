@@ -175,6 +175,14 @@ const HELP_SECTIONS = [
       {
         term: "Lab Tab (N-of-1 Experiments & Warming Up)",
         body: "Run structured self-trials (e.g., 14 days no late caffeine) comparing a Baseline period against an Active period with optional Washout days (transition days excluded from scoring) and automatic statistical verdicts. Patterns Warming Up shows how many logged days remain before deeper models reach full statistical power."
+      },
+      {
+        term: "Coach Tab & Two-Way Workout Log",
+        body: "Dedicated 4th bottom tab that builds time-boxed workouts using your shared Mastermind brain (today's readiness verdict, 7-day weather planner, recent Garmin load, and strength history). Tap '✓ Log This Workout' to save offline-first to workout_log.json so tomorrow's Yesterday Recap, AI Coach, and 7D/30D reports account for muscular fatigue that Garmin HR misses."
+      },
+      {
+        term: "Multi-Day Streak Lags (Delayed Correlations)",
+        body: "Scans 2–3+ consecutive-day runs (like 3 nights of drinks, short sleep, or heavy load) and 3-day cumulative doses against outcomes 3–10 days later, filtered by Benjamini-Hochberg FDR and home-only confounder checks to catch delayed cascades."
       }
     ]
   }

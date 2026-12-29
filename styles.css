@@ -503,7 +503,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
   background: rgba(15, 23, 42, 0.98); backdrop-filter: blur(10px);
   border-top: 1px solid var(--border); display: flex; justify-content: center; z-index: 8;
 }
-.tab-bar-inner { width: 100%; max-width: 560px; display: grid; grid-template-columns: repeat(3, 1fr); }
+.tab-bar-inner { width: 100%; max-width: 560px; display: grid; grid-template-columns: repeat(4, 1fr); }
 .tab-btn {
   background: transparent; border: none; color: var(--muted); cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -1482,3 +1482,90 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 }
 .drift-strip-txt { flex: 1; line-height: 1.35; }
 .drift-strip-chev { opacity: 0.7; font-size: 14px; }
+
+/* Multi-day streak-lag badge & AI Fitness Coach tab */
+.ins-tag.streak {
+  background: rgba(249, 115, 22, 0.16);
+  color: #fdba74;
+  border: 1px solid rgba(249, 115, 22, 0.38);
+}
+.coach-stat-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.coach-verdict-line {
+  font-size: 12.5px; color: var(--text); line-height: 1.4;
+  padding: 7px 10px; border-radius: 9px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  margin-bottom: 8px;
+}
+.coach-wx-strip {
+  display: flex; flex-wrap: wrap; gap: 10px;
+  font-size: 11.5px; color: var(--muted);
+}
+.coach-chip-group { margin-bottom: 10px; }
+.coach-group-lbl {
+  font-size: 11px; font-weight: 700; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 5px;
+}
+.coach-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.coach-chip {
+  padding: 7px 11px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg);
+  color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.coach-chip.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: var(--accent); color: #e0f2fe;
+}
+.coach-muscle-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.coach-muscle-pill {
+  font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  background: rgba(168, 85, 247, 0.15); color: #e9d5ff;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+}
+.coach-rationale {
+  font-size: 12.5px; line-height: 1.45; color: var(--text);
+  padding: 8px 10px; border-radius: 9px; margin-bottom: 10px;
+  background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border);
+}
+.coach-phase {
+  padding: 8px 10px; border-radius: 10px; margin-bottom: 8px;
+  background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(51, 65, 85, 0.7);
+}
+.coach-phase.main { border-color: rgba(249, 115, 22, 0.4); }
+.coach-phase-title { font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+.coach-ex-row {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 8px; padding: 4px 0; border-top: 1px solid rgba(51, 65, 85, 0.35);
+}
+.coach-ex-row:first-of-type { border-top: none; }
+.coach-ex-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.coach-ex-detail { font-size: 11.5px; color: var(--muted); text-align: right; }
+.coach-main-row { padding: 6px 0; border-top: 1px solid rgba(51, 65, 85, 0.35); }
+.coach-main-row:first-of-type { border-top: none; }
+.coach-main-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.coach-rx-pill {
+  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+  background: rgba(34, 197, 94, 0.16); color: #86efac; white-space: nowrap;
+}
+.coach-main-sub {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px;
+  font-size: 11.5px; color: var(--muted);
+}
+.coach-rpe-tag { color: #fde68a; font-weight: 600; }
+.coach-log-box {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid rgba(51, 65, 85, 0.65);
+}
+.coach-rpe-label {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 12px; color: var(--muted);
+}
+.coach-rpe-label input[type="range"] { width: 100%; accent-color: var(--accent); }
+.coach-log-actions { display: flex; gap: 8px; align-items: center; }
+.coach-log-btn { flex: 1; padding: 10px; font-size: 13.5px; }
+.coach-hist-list { display: flex; flex-direction: column; gap: 8px; }
+.coach-hist-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-radius: 9px;
+  background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(51, 65, 85, 0.6);
+}
