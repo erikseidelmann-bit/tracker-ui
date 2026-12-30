@@ -1311,31 +1311,62 @@ export async function syncWithGitHub(onNeedSettings) {
   }
 }
 
-export async function forceSyncAllSources(onStatus) {
+export async function forceSyncSource(source = "all", onStatus = null) {
+  const validSource = ["all", "garmin", "cronometer", "weather"].includes(String(source).toLowerCase())
+    ? String(source).toLowerCase()
+    : "all";
+  const isSingle = validSource !== "all";
+  const labelMap = { all: "All sources", garmin: "Garmin", cronometer: "Cronometer", weather: "Weather" };
+  const label = labelMap[validSource];
+  const emit = (m) => { if (onStatus) onStatus(m); };
+
   if (!config.token) return { ok: false, msg: "Add your GitHub token in Settings first." };
   if (!navigator.onLine) return { ok: false, msg: "Offline — reconnect to trigger cloud sync." };
 
-  onStatus("Pushing local changes & triggering Garmin + Weather sync…");
+  emit(isSingle ? `Triggering ${label} sync (no AI call)…` : "Pushing local changes & triggering Garmin + Weather sync…");
   if (hasPendingChanges() > 0) {
     await syncWithGitHub();
   }
   const prevTs = state.syncStatus ? state.syncStatus.generated_at : null;
-  const res = await ghDispatchWorkflow(config, "daily_sync.yml", "main");
+  const prevUpdated = isSingle && state.syncStatus && state.syncStatus.sources && state.syncStatus.sources[validSource]
+    ? state.syncStatus.sources[validSource].last_updated
+    : null;
+  const res = await ghDispatchWorkflow(config, "daily_sync.yml", "main", {
+    source: validSource,
+    refresh_ai: !isSingle,
+  });
   if (res.status === 403) {
     return { ok: false, msg: "Permission needed: enable Actions (Read & write) on your GitHub token." };
   }
   if (!res.ok) return { ok: false, msg: `Workflow dispatch failed (${res.status})` };
 
-  onStatus("Garmin & Weather workflow started — waiting for GitHub Actions (~45s)…");
+  emit(`${label} workflow started — waiting for GitHub Actions (~35s)…`);
   for (let i = 0; i < 15; i++) {
-    await new Promise((r) => setTimeout(r, 8000));
+    await new Promise((r) => setTimeout(r, 6000));
     await refreshCloudArtifacts();
     const nextTs = state.syncStatus ? state.syncStatus.generated_at : null;
     if (nextTs && nextTs !== prevTs) {
+      if (isSingle) {
+        const nextUpdated = state.syncStatus && state.syncStatus.sources && state.syncStatus.sources[validSource]
+          ? state.syncStatus.sources[validSource].last_updated
+          : null;
+        if (nextUpdated && nextUpdated !== prevUpdated) {
+          return { ok: true, msg: `✓ New ${label} data landed and dashboard updated.` };
+        }
+        const hint = validSource === "garmin" ? " Open Garmin Connect to sync your watch first." : "";
+        return {
+          ok: true,
+          msg: `${label} checked — no new data yet${prevUpdated ? ` (last new data ${formatRelativeTime(prevUpdated)})` : ""}.${hint}`
+        };
+      }
       return { ok: true, msg: "All automated sources synced and dashboard updated." };
     }
   }
   return { ok: true, msg: "Workflow is still running on GitHub Actions — tap Sync in a moment to refresh." };
+}
+
+export async function forceSyncAllSources(onStatus) {
+  return forceSyncSource("all", onStatus);
 }
 /* --- N-of-1 Self-Experiments (#10) --- */
 export function addExperiment(exp) {

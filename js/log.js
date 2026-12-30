@@ -2,7 +2,7 @@ import {
   state, appView, OVERVIEW_CATEGORIES, localDateStr, formatDisplayDate,
   formatRelativeTime, formatShortDate, maxAllowedDateStr, cleanFloat,
   getMetricConfig, normalizeConfig, markPending, markConfigPending, setDailyNote,
-  shiftCurrentDate, setCurrentDate, forceSyncAllSources, computeTargetTripStatus, getTargetEventsList, getUpcomingTravelList,
+  shiftCurrentDate, setCurrentDate, forceSyncAllSources, forceSyncSource, computeTargetTripStatus, getTargetEventsList, getUpcomingTravelList,
   archiveTag, unarchiveTag, renameTag, archiveMetric, unarchiveMetric, renameMetric
 } from "./state.js";
 
@@ -385,28 +385,70 @@ function renderSourcesPanel() {
     return;
   }
 
+  const syncableSources = new Set(["garmin", "cronometer", "weather"]);
   ["garmin", "weather", "cronometer", "manual", "master"].forEach((key) => {
     const s = statusData[key];
     if (!s) return;
-    const ts = s.last_checked || s.last_updated;
+    const updatedTs = s.last_updated || s.last_checked;
+    const checkedTs = s.last_checked;
+    const showChecked = Boolean(
+      checkedTs && s.last_updated && (Date.parse(checkedTs) - Date.parse(s.last_updated)) > 120000
+    );
     const row = document.createElement("div");
     const isErr = s.status === "error";
     row.className = "source-row" + (isErr ? " source-error" : "");
+    const btnHtml = syncableSources.has(key)
+      ? `<button type="button" class="mini-btn source-sync-btn" data-sync-source="${key}" ${forceSyncBusy ? "disabled" : ""} title="Sync only ${s.label} (fast, no AI call)">↻</button>`
+      : "";
     row.innerHTML = `
       <div>
         <div class="source-name">${s.label}${isErr ? ` <span class="sync-err-badge">⚠ Failed</span>` : ""}</div>
         <div class="source-sub">${s.mode}${s.days ? ` · ${s.days}d` : ""}</div>
       </div>
-      <div class="source-right" title="${ts ? new Date(ts).toLocaleString() : "Never"}">
-        <div class="source-time">${formatRelativeTime(ts)}</div>
-        <div class="source-date">thru ${formatShortDate(s.latest_date)}</div>
+      <div class="source-right-wrap">
+        <div class="source-right" title="New data landed: ${updatedTs ? new Date(updatedTs).toLocaleString() : "Never"}${checkedTs ? ` | Last polled: ${new Date(checkedTs).toLocaleString()}` : ""}">
+          <div class="source-time">Data ${formatRelativeTime(updatedTs)}</div>
+          <div class="source-date">thru ${formatShortDate(s.latest_date)}</div>
+          ${showChecked ? `<div class="source-checked">Checked ${formatRelativeTime(checkedTs)}</div>` : ""}
+        </div>
+        ${btnHtml}
       </div>
     `;
     listEl.appendChild(row);
   });
+  listEl.querySelectorAll("[data-sync-source]").forEach((btn) => {
+    btn.onclick = () => runSourceSync(btn.dataset.syncSource);
+  });
   const hist = state.syncStatus && state.syncStatus.run_history;
   const telHtml = renderTelemetryBlock(hist);
   if (telHtml) listEl.insertAdjacentHTML("beforeend", telHtml);
+}
+
+async function runSourceSync(source = "all") {
+  if (forceSyncBusy) return;
+  forceSyncBusy = true;
+  const allBtn = document.getElementById("forceSyncAllBtn");
+  const msgEl = document.getElementById("forceSyncMsg");
+  if (allBtn) allBtn.disabled = true;
+  document.querySelectorAll("[data-sync-source]").forEach((b) => { b.disabled = true; });
+  const setMsg = (txt, cls = "") => {
+    if (!msgEl) return;
+    msgEl.textContent = txt;
+    msgEl.className = "force-msg" + (cls ? ` ${cls}` : "");
+  };
+  try {
+    const res = source === "all"
+      ? await forceSyncAllSources((txt) => setMsg(txt))
+      : await forceSyncSource(source, (txt) => setMsg(txt));
+    setMsg(res.msg, res.ok ? "ok" : "err");
+  } catch (err) {
+    setMsg("Sync failed: " + (err.message || err), "err");
+  } finally {
+    forceSyncBusy = false;
+    if (allBtn) allBtn.disabled = false;
+    document.querySelectorAll("[data-sync-source]").forEach((b) => { b.disabled = false; });
+    renderSourcesPanel();
+  }
 }
 
 export function openSourcesDrawer() {
@@ -926,24 +968,5 @@ export function initLogTab() {
     noteInp.addEventListener("blur", () => { setDailyNote(appView.currentDate, noteInp.value, false); });
   }
 
-  document.getElementById("forceSyncAllBtn").onclick = async () => {
-    if (forceSyncBusy) return;
-    forceSyncBusy = true;
-    const btn = document.getElementById("forceSyncAllBtn");
-    const msgEl = document.getElementById("forceSyncMsg");
-    btn.disabled = true;
-    const setMsg = (txt, cls = "") => {
-      msgEl.textContent = txt;
-      msgEl.className = "force-msg" + (cls ? ` ${cls}` : "");
-    };
-    try {
-      const res = await forceSyncAllSources((txt) => setMsg(txt));
-      setMsg(res.msg, res.ok ? "ok" : "err");
-    } catch (err) {
-      setMsg("Force sync failed: " + err.message, "err");
-    } finally {
-      forceSyncBusy = false;
-      btn.disabled = false;
-    }
-  };
+  document.getElementById("forceSyncAllBtn").onclick = () => runSourceSync("all");
 }
